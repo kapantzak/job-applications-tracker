@@ -339,9 +339,14 @@ export function Layout() {
     <SidebarProvider open={sidebarOpen} onOpenChange={changeSidebarOpen}>
       <AppSidebar slug={slug} profileName={current?.name ?? null} pathname={pathname} pending={pending} update={update} />
       {/* A flex item grows to fit its widest child by default; min-w-0 keeps wide content (the
-          Journey graph, tables) scrolling inside its own box instead of the whole page (SOW-0052). */}
-      <SidebarInset className="min-w-0">
-        <div className="mx-auto w-full max-w-6xl flex-1 px-8 py-6">
+          Journey graph, tables) scrolling inside its own box instead of the whole page (SOW-0052).
+          A page that fills the window (`data-fill-page`: Jobs, Applications, Runs) makes the page area its
+          own scroll box the window's height, so only its table's rows scroll (SOW-0063, decision 4A); a flex
+          item is at least as tall as its content by default, so the column lifts that floor on the way down
+          to the table. Other pages keep the window's scroll, which keyboard scrolling from the sidebar
+          needs (decision 11A). */}
+      <SidebarInset className="min-w-0 has-[[data-fill-page]]:h-svh has-[[data-fill-page]]:overflow-y-auto">
+        <div className="mx-auto w-full max-w-6xl flex-1 px-8 py-6 has-[[data-fill-page]]:flex has-[[data-fill-page]]:min-h-0 has-[[data-fill-page]]:flex-col">
           <UpdateBanner update={update} />
           <ProfileShellContext.Provider value={shell}>
             <Outlet />

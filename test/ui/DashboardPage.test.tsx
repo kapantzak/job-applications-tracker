@@ -6,6 +6,7 @@ import { ApplicationsPage } from '../../src/ui/pages/ApplicationsPage.js';
 import { DashboardPage } from '../../src/ui/pages/DashboardPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
+import { closeFilters, FILTERS_BUTTON, filterTrigger, openFilter, openFilters } from './filters.js';
 import type { DashboardResponse } from '../../src/server/domain/dashboard.js';
 import type { Application, ApplicationStatus } from '../../src/server/domain/types.js';
 import { DEFAULT_SETTINGS } from '../../src/server/db/settings-repo.js';
@@ -449,21 +450,23 @@ describe('DashboardPage filters', () => {
   });
 
   async function pickCompany(user: ReturnType<typeof userEvent.setup>, company: string) {
-    await user.click(within(toolbar()).getByRole('button', { name: 'Filter by company' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Filter by company' });
-    await user.click(within(dialog).getByRole('checkbox', { name: new RegExp(`^${company}`) }));
-    await user.keyboard('{Escape}');
+    await user.click((await openFilter(user, 'company')).getByRole('checkbox', { name: new RegExp(`^${company}`) }));
+    await closeFilters(user);
   }
 
-  it('shows the Applications filter bar above the tiles with the shown count', async () => {
+  it('shows the Applications filter bar above the tiles with the shown count, its filters in a dialog', async () => {
+    const user = userEvent.setup();
     renderPage();
     const tile = await screen.findByTestId('count-in-progress');
     const bar = toolbar();
     expect(bar.compareDocumentPosition(tile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const name of ['Search applications', 'Filter by company', 'Filter by role', 'Filter by status', 'Filter by furthest step', 'Filter by applied from', 'Filter by applied to']) {
-      expect(within(bar).getByRole(name.startsWith('Search') ? 'searchbox' : 'button', { name })).toBeInTheDocument();
-    }
+    expect(within(bar).getByRole('searchbox', { name: 'Search applications' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent(/^Filters$/);
     expect(screen.getByText('Showing 5 of 5 applications')).toBeInTheDocument();
+    const dialog = await openFilters(user);
+    for (const name of ['company', 'role', 'status', 'furthest step', 'applied']) {
+      expect(dialog.getByRole('button', { name: `Filter by ${name}` })).toBeInTheDocument();
+    }
   });
 
   it('filters the tiles, the journey and the quiet list, and leaves To review alone', async () => {
@@ -498,14 +501,30 @@ describe('DashboardPage filters', () => {
     renderPage();
     expect(await screen.findByText('Showing 2 of 5 applications')).toBeInTheDocument();
     expect(screen.getByTestId('count-offers')).toHaveTextContent('1');
-    expect(within(toolbar()).getByRole('button', { name: 'Filter by company: Initech' })).toBeInTheDocument();
+    expect(within(toolbar()).getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent('1 filter applied');
+    expect(await filterTrigger(userEvent.setup(), 'company')).toHaveAccessibleName('Filter by company: Initech');
+  });
+
+  it('"Clear all filters" clears and saves the filters, keeping the search', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(STORAGE_KEY, 'q=engineer&company=Initech');
+    renderPage();
+    await screen.findByTestId('count-in-progress');
+    expect(within(toolbar()).getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent('1 filter applied');
+    const dialog = await openFilters(user);
+    await user.click(dialog.getByRole('button', { name: 'Clear all filters' }));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('q=engineer');
+    await closeFilters(user);
+    expect(within(toolbar()).getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent(/^Filters$/);
+    expect(within(toolbar()).getByRole('searchbox', { name: 'Search applications' })).toHaveValue('engineer');
   });
 
   it('drops stored values that are not a filter of this table', async () => {
     localStorage.setItem(STORAGE_KEY, 'status=interview&bogus=1&applied=not-a-range&sort=nope');
     renderPage();
     expect(await screen.findByText('Showing 1 of 5 applications')).toBeInTheDocument();
-    expect(within(toolbar()).queryByRole('button', { name: /^Filter by applied from:/ })).not.toBeInTheDocument();
+    expect(within(toolbar()).getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent('1 filter applied');
+    expect(await filterTrigger(userEvent.setup(), 'applied')).toHaveAccessibleName('Filter by applied');
   });
 
   it('links each tile to Applications with the filters and the tile status, as a one-time view', async () => {

@@ -359,7 +359,8 @@ export function JobsPage() {
   };
 
   return (
-    <div>
+    // Fills the page area, so only the table's rows scroll (SOW-0063).
+    <div data-fill-page className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title="Jobs"
         description="Openings found by discovery runs or imported from another agent, with their links checked."
@@ -371,7 +372,7 @@ export function JobsPage() {
           />
         }
       />
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         {error && <ErrorAlert>{error}</ErrorAlert>}
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
@@ -396,7 +397,7 @@ export function JobsPage() {
         {!jobs ? (
           <LoadingState />
         ) : jobs.length === 0 ? (
-          <Empty className="border">
+          <Empty className="flex-none border">
             <EmptyHeader>
               <EmptyTitle>No jobs yet</EmptyTitle>
               <EmptyDescription>Run a discovery to find openings that match your profile.</EmptyDescription>
@@ -408,7 +409,7 @@ export function JobsPage() {
             {view.visible.length === 0 ? (
               <NoMatches onClear={view.reset} />
             ) : (
-              <DataTable model={table} />
+              <DataTable model={table} label="Jobs table" />
             )}
           </>
         )}

@@ -13,15 +13,22 @@ import {
   toIsoDay,
   withDateBound,
 } from '../table-view.js';
-import { Badge } from '@/components/ui/badge';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 
 // The checklist gets its own search box once it is too long to scan.
 const FIND_THRESHOLD = 8;
@@ -182,47 +189,105 @@ function DateFilter<Row>({ view, column, bound }: { view: TableView<Row>; column
   );
 }
 
-// A date column gets two of these, one per `bound`.
-function ColumnFilter<Row>({ view, column, bound }: { view: TableView<Row>; column: ColumnDef<Row>; bound?: DateBound }) {
+// What a filter is set to, for its section heading; a date range shows each end that is set.
+function current<Row>(view: TableView<Row>, column: ColumnDef<Row>): string | undefined {
   const value = view.state.filters[column.id];
+  if (value === undefined) return undefined;
+  if (column.filter!.kind !== 'date') return summary(column, value, view.rows);
+  const ends = (['from', 'to'] as const)
+    .map((bound) => {
+      const day = summary(column, value, view.rows, bound);
+      return day ? `${bound} ${day}` : undefined;
+    })
+    .filter(Boolean);
+  return ends.length > 0 ? ends.join(', ') : undefined;
+}
+
+// One collapsible section per filter (decision 7A). The trigger keeps the name the toolbar button had,
+// "Filter by <column>", and the section's region takes it from there.
+function FilterSection<Row>({ view, column }: { view: TableView<Row>; column: ColumnDef<Row> }) {
   const kind = column.filter!.kind;
-  const label = bound ? `${column.label} ${bound}` : column.label;
-  const name = `Filter by ${label.toLowerCase()}`;
-  const current = value === undefined ? undefined : summary(column, value, view.rows, bound);
+  const name = `Filter by ${column.label.toLowerCase()}`;
+  const value = current(view, column);
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        {/* Named apart from the header's sort button, which shows the same column label. */}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-8 border-dashed"
-          aria-label={current ? `${name}: ${current}` : name}
-        >
-          <ListFilterIcon aria-hidden="true" />
-          {label}
-          {current && (
-            <>
-              <Separator orientation="vertical" className="mx-0.5 h-4" />
-              <Badge variant="secondary" className="max-w-48 truncate rounded-sm px-1 font-normal">
-                {current}
-              </Badge>
-            </>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        aria-label={name}
-        // Value lists grow with their labels (search start times, SOW-0040) up to a cap, then truncate.
-        className={kind === 'date' ? 'w-auto p-0' : kind === 'values' ? 'w-auto min-w-64 max-w-sm p-2' : 'w-64 p-2'}
-      >
+    <AccordionItem value={column.id}>
+      <AccordionTrigger aria-label={value ? `${name}: ${value}` : name} className="py-3">
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span>{column.label}</span>
+          {value && <span className="truncate font-normal text-muted-foreground">{value}</span>}
+        </span>
+      </AccordionTrigger>
+      {/* Side padding keeps the inputs' focus rings inside the section, which clips its overflow. */}
+      <AccordionContent className="px-1">
         {kind === 'values' && <ValuesFilter view={view} column={column} />}
         {kind === 'text' && <TextFilter view={view} column={column} />}
-        {kind === 'date' && bound && <DateFilter view={view} column={column} bound={bound} />}
-      </PopoverContent>
-    </Popover>
+        {kind === 'date' && (
+          // The two ends side by side, each limiting the other (SOW-0046).
+          <div className="flex flex-wrap gap-4">
+            {(['from', 'to'] as const).map((bound) => (
+              <div
+                key={bound}
+                role="group"
+                aria-label={`${name} ${bound}`}
+                className="flex flex-col rounded-md border"
+              >
+                <p className="px-3 pt-2 text-xs font-medium text-muted-foreground">{bound === 'from' ? 'From' : 'To'}</p>
+                <DateFilter view={view} column={column} bound={bound} />
+              </div>
+            ))}
+          </div>
+        )}
+      </AccordionContent>
+    </AccordionItem>
+  );
+}
+
+// The toolbar's one filter button and its dialog (decisions 6A-10A): the count names the columns filtered
+// (a date range once), changes apply at once, and "Clear all filters" keeps the search and sort.
+function FiltersDialog<Row>({ view, noun }: { view: TableView<Row>; noun: string }) {
+  const content = useRef<HTMLDivElement>(null);
+  const filterable = view.columns.filter((c) => c.filter);
+  const count = filterable.filter((c) => view.state.filters[c.id] !== undefined).length;
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="h-8">
+          <ListFilterIcon aria-hidden="true" />
+          {count === 0 ? 'Filters' : `${count} ${count === 1 ? 'filter' : 'filters'} applied`}
+        </Button>
+      </DialogTrigger>
+      <DialogContent ref={content} className="max-h-[85svh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Filter {noun}</DialogTitle>
+          <DialogDescription>
+            {/* Live, so the effect of each change is heard while the table is behind the dialog (decision 8A). */}
+            <span role="status">
+              Showing {view.visible.length} of {view.rows.length} {noun}
+            </span>
+          </DialogDescription>
+        </DialogHeader>
+        <Accordion type="multiple">
+          {filterable.map((c) => (
+            <FilterSection key={c.id} view={view} column={c} />
+          ))}
+        </Accordion>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={count === 0}
+            onClick={() => {
+              view.clearFilters();
+              // The button turns off once nothing is set, which would drop focus out of the dialog.
+              content.current?.focus();
+            }}
+          >
+            Clear all filters
+            <XIcon aria-hidden="true" />
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -251,13 +316,7 @@ export function TableToolbar<Row>({
             value={view.state.q}
             onValueChange={view.setQuery}
           />
-          {view.columns
-            .filter((c) => c.filter)
-            .flatMap((c) =>
-              c.filter!.kind === 'date'
-                ? (['from', 'to'] as const).map((bound) => <ColumnFilter key={`${c.id}-${bound}`} view={view} column={c} bound={bound} />)
-                : [<ColumnFilter key={c.id} view={view} column={c} />],
-            )}
+          {view.columns.some((c) => c.filter) && <FiltersDialog view={view} noun={noun} />}
           {view.filtered && (
             <Button type="button" variant="ghost" size="sm" className="h-8" onClick={view.reset}>
               Reset
@@ -277,7 +336,8 @@ export function TableToolbar<Row>({
 
 export function NoMatches({ onClear }: { onClear: () => void }) {
   return (
-    <Empty className="border">
+    // No flex-1 here: on a page that fills the window it would stretch to the bottom (SOW-0063).
+    <Empty className="flex-none border">
       <EmptyHeader>
         <EmptyTitle>No rows match your filters</EmptyTitle>
         <EmptyDescription>Change the search or filters, or clear them.</EmptyDescription>

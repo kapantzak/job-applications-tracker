@@ -212,7 +212,8 @@ export function ApplicationsPage() {
   };
 
   return (
-    <div>
+    // Fills the page area, so only the table's rows scroll (SOW-0063).
+    <div data-fill-page className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title="Applications"
         description="Every application you are tracking. Gmail sync proposes status changes and new applications for review."
@@ -246,12 +247,12 @@ export function ApplicationsPage() {
           </>
         }
       />
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         {error && <ErrorAlert>{error}</ErrorAlert>}
         {!rows ? (
           !error && <LoadingState />
         ) : rows.length === 0 ? (
-          <Empty className="border">
+          <Empty className="flex-none border">
             <EmptyHeader>
               <EmptyTitle>No applications yet</EmptyTitle>
               <EmptyDescription>Save or mark a job applied, or add one by hand.</EmptyDescription>
@@ -285,7 +286,7 @@ export function ApplicationsPage() {
             {view.visible.length === 0 ? (
               <NoMatches onClear={view.reset} />
             ) : (
-              <DataTable model={table} />
+              <DataTable model={table} label="Applications table" />
             )}
           </>
         )}

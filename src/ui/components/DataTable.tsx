@@ -36,6 +36,23 @@ function pinStyle<Row extends RowData>(column: Column<DataTableFeatures, Row, un
   return undefined;
 }
 
+// Header cells stick to the top of the table's scroll box (SOW-0063). Borders of a collapsed table stay with
+// the row, so the line under the header is a shadow, combined with a pinned column's edge line.
+function headClass<Row extends RowData>(column: Column<DataTableFeatures, Row, unknown>): string {
+  const side = column.getIsPinned();
+  const startEdge = side === 'start' && column.getIsLastColumn('start');
+  const endEdge = side === 'end' && column.getIsFirstColumn('end');
+  return cn(
+    'sticky top-0 bg-card',
+    side ? 'z-30' : 'z-20',
+    startEdge
+      ? 'shadow-[inset_-1px_0_0_var(--border),inset_0_-1px_0_var(--border)]'
+      : endEdge
+        ? 'shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]'
+        : 'shadow-[inset_0_-1px_0_var(--border)]',
+  );
+}
+
 // A pinned cell is opaque, so it paints the row tints itself; the edge line marks where scrolling starts.
 function pinClass<Row extends RowData>(column: Column<DataTableFeatures, Row, unknown>): string | undefined {
   const side = column.getIsPinned();
@@ -47,7 +64,8 @@ function pinClass<Row extends RowData>(column: Column<DataTableFeatures, Row, un
   );
 }
 
-export function DataTable<Row extends RowData>({ model }: { model: DataTableModel<Row> }) {
+// `label` names the scroll box ("Jobs table"), a focusable region so the keyboard can scroll it.
+export function DataTable<Row extends RowData>({ model, label }: { model: DataTableModel<Row>; label: string }) {
   const { table, view, setWidths } = model;
   const byId = new Map([...(model.lead ? [model.lead] : []), ...model.columns].map((c) => [c.id, c]));
   const sortable = new Set(view.columns.filter((c) => c.sortValue).map((c) => c.id));
@@ -79,64 +97,80 @@ export function DataTable<Row extends RowData>({ model }: { model: DataTableMode
   }, [pinnedKey, setWidths]);
 
   const edge = (i: number, count: number) => cn(i === 0 && 'pl-4', i === count - 1 && 'pr-4');
-  // Clipped to the card's rounded corners, which opaque pinned cells would otherwise paint over.
+  // Fills the height left on the page, at least 20rem, below which the page scrolls (decisions 4A, 5A). The card
+  // stays as short as its rows; when they do not fit, only they scroll, under the sticky header row. Clipped
+  // to the card's rounded corners, which opaque pinned cells would otherwise paint over.
   return (
-    <Card className="overflow-hidden py-0">
-      <Table>
-        <TableHeader>
-          <TableRow className="group/row">
-            {headers.map((header, i) => {
-              const def = byId.get(header.column.id)!;
-              const sorts = sortable.has(def.id);
+    <div className="flex min-h-80 flex-1 flex-col">
+      {/* The focus ring goes on the card: inside the scroll box the sticky header would cover it. */}
+      <Card className="max-h-full min-h-0 gap-0 overflow-hidden py-0 has-[[data-slot=table-container]:focus-visible]:border-ring has-[[data-slot=table-container]:focus-visible]:ring-[3px] has-[[data-slot=table-container]:focus-visible]:ring-ring/50">
+        <Table
+          containerProps={{
+            role: 'region',
+            'aria-label': label,
+            tabIndex: 0,
+            // scroll-pt-10: a control focused above the visible rows scrolls in below the sticky header, not under it.
+          className: 'min-h-0 flex-1 scroll-pt-10 overflow-auto outline-none',
+          }}
+        >
+          {/* The header cells draw the line themselves (headClass); the row's own border would double it. */}
+          <TableHeader className="[&_tr]:border-b-0">
+            <TableRow className="group/row">
+              {headers.map((header, i) => {
+                const def = byId.get(header.column.id)!;
+                const sorts = sortable.has(def.id);
+                return (
+                  <TableHead
+                    key={header.id}
+                    ref={(el) => {
+                      if (el) heads.current.set(def.id, el);
+                      else heads.current.delete(def.id);
+                    }}
+                    aria-sort={sorts ? ariaSort(view, def.id) : undefined}
+                    // Every header cell is sticky (to the top); this says which ones are pinned sideways.
+                    data-pinned={header.column.getIsPinned() || undefined}
+                    className={cn(def.headClassName, edge(i, headers.length), headClass(header.column))}
+                    style={pinStyle(header.column)}
+                  >
+                    {def.hideLabel ? (
+                      <span className="sr-only">{def.label}</span>
+                    ) : sorts ? (
+                      <SortButton view={view} id={def.id}>
+                        {def.label}
+                      </SortButton>
+                    ) : (
+                      def.label
+                    )}
+                  </TableHead>
+                );
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.map((row) => {
+              const cells = row.getVisibleCells();
               return (
-                <TableHead
-                  key={header.id}
-                  ref={(el) => {
-                    if (el) heads.current.set(def.id, el);
-                    else heads.current.delete(def.id);
-                  }}
-                  aria-sort={sorts ? ariaSort(view, def.id) : undefined}
-                  className={cn(def.headClassName, edge(i, headers.length), pinClass(header.column))}
-                  style={pinStyle(header.column)}
-                >
-                  {def.hideLabel ? (
-                    <span className="sr-only">{def.label}</span>
-                  ) : sorts ? (
-                    <SortButton view={view} id={def.id}>
-                      {def.label}
-                    </SortButton>
-                  ) : (
-                    def.label
-                  )}
-                </TableHead>
+                <TableRow key={row.id} className="group/row">
+                  {cells.map((cell, i) => {
+                    const def = byId.get(cell.column.id)!;
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        className={cn(def.cellClassName, edge(i, cells.length), pinClass(cell.column))}
+                        style={pinStyle(cell.column)}
+                        title={def.cellTitle?.(row.original)}
+                      >
+                        {def.cell(row.original)}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
               );
             })}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows.map((row) => {
-            const cells = row.getVisibleCells();
-            return (
-              <TableRow key={row.id} className="group/row">
-                {cells.map((cell, i) => {
-                  const def = byId.get(cell.column.id)!;
-                  return (
-                    <TableCell
-                      key={cell.id}
-                      className={cn(def.cellClassName, edge(i, cells.length), pinClass(cell.column))}
-                      style={pinStyle(cell.column)}
-                      title={def.cellTitle?.(row.original)}
-                    >
-                      {def.cell(row.original)}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </Card>
+          </TableBody>
+        </Table>
+      </Card>
+    </div>
   );
 }
 

@@ -3,11 +3,18 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+// Local change (SOW-0063): `containerProps` reach the scroll container, so a list table can scroll both ways
+// in a box of its own and be a named, focusable region.
+function Table({
+  className,
+  containerProps,
+  ...props
+}: React.ComponentProps<"table"> & { containerProps?: React.ComponentProps<"div"> }) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      {...containerProps}
+      className={cn("relative w-full overflow-x-auto", containerProps?.className)}
     >
       <table
         data-slot="table"

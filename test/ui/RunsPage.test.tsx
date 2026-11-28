@@ -6,6 +6,7 @@ import { RunsPage } from '../../src/ui/pages/RunsPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
 import { dragColumn, stubColumnRowRects } from './columns-drag.js';
+import { closeFilters, openDateFilter, openFilter, openFilters } from './filters.js';
 import type { Run } from '../../src/server/domain/types.js';
 
 vi.mock('../../src/ui/api/client.js', async (importOriginal) => ({
@@ -253,12 +254,11 @@ describe('RunsPage sorting and filters', () => {
     vi.mocked(client.listRuns).mockResolvedValue(runs);
     renderPage();
     await screen.findByText('4 new jobs');
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by kind/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by kind' })).getByRole('checkbox', { name: 'Job search' }));
+    await user.click((await openFilter(user, 'kind')).getByRole('checkbox', { name: 'Job search' }));
+    await closeFilters(user);
     expect(order()).toEqual(['run-b', 'run-a']);
-    await user.keyboard('{Escape}');
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by status/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by status' })).getByRole('checkbox', { name: 'Failed' }));
+    await user.click((await openFilter(user, 'status')).getByRole('checkbox', { name: 'Failed' }));
+    await closeFilters(user);
     expect(order()).toEqual(['run-b']);
   });
 
@@ -289,19 +289,15 @@ describe('RunsPage sorting and filters', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search runs' }), 'stopped');
     expect(order()).toEqual(['run-d']);
     await user.clear(screen.getByRole('searchbox', { name: 'Search runs' }));
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by kind/ }));
-    const kindDialog = await screen.findByRole('dialog', { name: 'Filter by kind' });
-    const kinds = within(kindDialog);
-    const optionNames = (dialog: HTMLElement) =>
-      within(dialog).getAllByRole('checkbox').map((c) => c.parentElement?.textContent?.replace(/\d+$/, '') ?? '');
-    expect(optionNames(kindDialog).sort()).toEqual(['Gmail sync', 'Import', 'Job search']);
+    const kinds = await openFilter(user, 'kind');
+    const optionNames = (section: typeof kinds) =>
+      section.getAllByRole('checkbox').map((c) => c.parentElement?.textContent?.replace(/\d+$/, '') ?? '');
+    expect(optionNames(kinds).sort()).toEqual(['Gmail sync', 'Import', 'Job search']);
     await user.click(kinds.getByRole('checkbox', { name: 'Import' }));
     await vi.waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('kind=import_jobs'));
+    await closeFilters(user);
     expect(order()).toEqual(['run-d']);
-    await user.keyboard('{Escape}');
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by status/ }));
-    const statusDialog = await screen.findByRole('dialog', { name: 'Filter by status' });
-    expect(optionNames(statusDialog)).toEqual(['Running', 'Succeeded', 'Failed', 'Stopped']);
+    expect(optionNames(await openFilter(user, 'status'))).toEqual(['Running', 'Succeeded', 'Failed', 'Stopped']);
   });
 
   it('sorts the Kind column by its label', async () => {
@@ -341,12 +337,12 @@ describe('RunsPage sorting and filters', () => {
       vi.mocked(client.listRuns).mockResolvedValue(runs);
       renderPage();
       await screen.findByText('Agent timed out');
-      const toolbar = screen.getByRole('group', { name: 'Filter runs' });
-      expect(within(toolbar).getByRole('button', { name: 'Filter by started from' })).toBeInTheDocument();
-      expect(within(toolbar).getByRole('button', { name: 'Filter by started to' })).toBeInTheDocument();
-      await user.click(within(toolbar).getByRole('button', { name: 'Filter by finished to' }));
-      const popover = await screen.findByRole('dialog', { name: 'Filter by finished to' });
-      await user.click(within(popover).getByRole('button', { name: /November 2nd, 2026/ }));
+      const dialog = await openFilters(user);
+      expect(dialog.getByRole('button', { name: 'Filter by started' })).toBeInTheDocument();
+      const to = await openDateFilter(user, 'finished', 'to');
+      await user.click(to.getByRole('button', { name: /November 2nd, 2026/ }));
+      expect(dialog.getByRole('button', { name: /^Filter by finished: to / })).toBeInTheDocument();
+      await closeFilters(user);
       expect(order()).toEqual(['run-a']);
     } finally {
       vi.useRealTimers();

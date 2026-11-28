@@ -150,6 +150,9 @@ describe('Layout', () => {
     renderShell();
     await screen.findByRole('link', { name: 'Review, 3 pending' });
     expect(screen.getByRole('main')).toHaveClass('min-w-0');
+    // Only a page that fills the window makes the page area a scroll box; others scroll the window (SOW-0063).
+    expect(screen.getByRole('main')).toHaveClass('has-[[data-fill-page]]:h-svh', 'has-[[data-fill-page]]:overflow-y-auto');
+    expect(screen.getByRole('main')).not.toHaveClass('h-svh');
   });
 
   it('switches to the dark theme from the sidebar menu and remembers it', async () => {
