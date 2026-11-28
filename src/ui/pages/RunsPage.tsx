@@ -166,7 +166,8 @@ export function RunsPage() {
   if (!runs) return error ? <ErrorAlert>{error}</ErrorAlert> : <LoadingState />;
 
   return (
-    <div>
+    // Fills the page area, so only the table's rows scroll (SOW-0063).
+    <div data-fill-page className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Runs" description={SCREEN_INTROS.runs} />
       {error && (
         <div className="mb-4">
@@ -174,14 +175,14 @@ export function RunsPage() {
         </div>
       )}
       {runs.length === 0 ? (
-        <Empty className="border">
+        <Empty className="flex-none border">
           <EmptyHeader>
             <EmptyTitle>No runs yet</EmptyTitle>
             <EmptyDescription>Find jobs or sync from Gmail to start one.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           <TableToolbar
             view={view}
             noun="runs"
@@ -191,7 +192,7 @@ export function RunsPage() {
           {view.visible.length === 0 ? (
             <NoMatches onClear={view.reset} />
           ) : (
-            <DataTable model={table} />
+            <DataTable model={table} label="Runs table" />
           )}
         </div>
       )}

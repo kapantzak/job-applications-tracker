@@ -60,13 +60,19 @@ export function HelpMenu({ update = null }: { update?: UpdateStatus | null }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <SidebarMenuButton>
+        <SidebarMenuButton tooltip={newer ? 'Help & about: update available' : 'Help & about'}>
           <CircleHelpIcon />
           <span>
             Help &amp; about
             {newer && <span className="sr-only">, update available</span>}
           </span>
-          {newer && <span aria-hidden="true" className="ml-auto size-2 shrink-0 rounded-full bg-primary" />}
+          {newer && (
+            <span
+              aria-hidden="true"
+              // As icons the button clips its text, so the dot moves onto the icon's corner (SOW-0062).
+              className="ml-auto size-2 shrink-0 rounded-full bg-primary group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-1.5 group-data-[collapsible=icon]:right-1.5"
+            />
+          )}
         </SidebarMenuButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-56">

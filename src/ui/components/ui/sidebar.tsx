@@ -4,7 +4,6 @@ import { cn } from "@/lib/utils"
 import { PanelLeftIcon } from "lucide-react"
 import { Slot } from "radix-ui"
 
-import { useIsMobile } from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
@@ -61,7 +60,9 @@ function SidebarProvider({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
-  const isMobile = useIsMobile()
+  // Local change (SOW-0062): desktop-only app, so the sidebar never becomes the slide-out mobile sheet; in a
+  // narrow window it stays on screen, expanded or as icons. Every isMobile branch below is therefore off.
+  const isMobile = false
   const [openMobile, setOpenMobile] = React.useState(false)
 
   // This is the internal state of the sidebar.
@@ -87,8 +88,8 @@ function SidebarProvider({
     return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
   }, [isMobile, setOpen, setOpenMobile])
 
-  // Local change (SOW-0010): the upstream Cmd/Ctrl+B toggle shortcut is removed. The sidebar never collapses
-  // here, and the shortcut swallowed the browser's own Cmd/Ctrl+B on every page.
+  // Local change (SOW-0010): the upstream Cmd/Ctrl+B toggle shortcut is removed. It swallowed the browser's own
+  // Cmd/Ctrl+B on every page; the footer button collapses the sidebar instead (SOW-0062).
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
   // This makes it easier to style the sidebar with Tailwind classes.
@@ -109,7 +110,9 @@ function SidebarProvider({
 
   return (
     <SidebarContext.Provider value={contextValue}>
-      <TooltipProvider delayDuration={0}>
+      {/* Local change (SOW-0062): the icon tooltips are labels, never hovered into; hoverable content kept one
+          open while the pointer moved to the next icon and blocked that icon's tooltip. */}
+      <TooltipProvider delayDuration={0} disableHoverableContent>
         <div
           data-slot="sidebar-wrapper"
           style={
@@ -188,7 +191,8 @@ function Sidebar({
 
   return (
     <div
-      className="group peer hidden text-sidebar-foreground md:block"
+      // Local change (SOW-0062): upstream `hidden md:block`; shown at every width, never the mobile sheet.
+      className="group peer block text-sidebar-foreground"
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}
@@ -210,7 +214,8 @@ function Sidebar({
       <div
         data-slot="sidebar-container"
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex",
+          // Local change (SOW-0062): upstream `hidden ... md:flex`, see the wrapper above.
+          "fixed inset-y-0 z-10 flex h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear",
           side === "left"
             ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
             : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
@@ -355,7 +360,9 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        // Local change (SOW-0062): upstream hides overflow as icons, which left items below the fold of a short
+        // window out of mouse reach. The icon column scrolls vertically with a thin scrollbar instead.
+        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:[scrollbar-width:thin]",
         className
       )}
       {...props}
@@ -491,6 +498,11 @@ function SidebarMenuButton({
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const Comp = asChild ? Slot.Root : "button"
   const { isMobile, state } = useSidebar()
+  // Local change (SOW-0062): the tooltip is controlled and never opens while expanded. Upstream opens it with
+  // `hidden` content, which still gives the button a description repeating its visible name. Opens are only
+  // recorded while collapsed: Radix reports no close for a tooltip held shut, so an open recorded while
+  // expanded would stick and pop up on the next collapse.
+  const [tipOpen, setTipOpen] = React.useState(false)
 
   const button = (
     <Comp
@@ -514,14 +526,12 @@ function SidebarMenuButton({
   }
 
   return (
-    <Tooltip>
+    <Tooltip
+      open={tipOpen && state === "collapsed" && !isMobile}
+      onOpenChange={(next) => setTipOpen(next && state === "collapsed")}
+    >
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent
-        side="right"
-        align="center"
-        hidden={state !== "collapsed" || isMobile}
-        {...tooltip}
-      />
+      <TooltipContent side="right" align="center" {...tooltip} />
     </Tooltip>
   )
 }

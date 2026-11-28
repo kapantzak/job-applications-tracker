@@ -28,6 +28,8 @@ export interface TableView<Row> {
   setFilter: (id: string, value: FilterValue | null) => void;
   // Clears search and filters; the sort stays.
   reset: () => void;
+  // Clears the filters only; search and sort stay (the Filters dialog's "Clear all filters", SOW-0063).
+  clearFilters: () => void;
 }
 
 type ViewUpdate = (change: (s: ViewState) => ViewState) => void;
@@ -57,6 +59,7 @@ function useViewOver<Row>(columns: ColumnDef<Row>[], rows: Row[], params: URLSea
       [update],
     ),
     reset: useCallback(() => update((s) => ({ ...s, q: '', filters: {} })), [update]),
+    clearFilters: useCallback(() => update((s) => ({ ...s, filters: {} })), [update]),
   };
 }
 

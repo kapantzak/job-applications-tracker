@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsPage } from '../../src/ui/pages/RunsPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
+import { dragColumn, stubColumnRowRects } from './columns-drag.js';
+import { closeFilters, openDateFilter, openFilter, openFilters } from './filters.js';
 import type { Run } from '../../src/server/domain/types.js';
 
 vi.mock('../../src/ui/api/client.js', async (importOriginal) => ({
@@ -252,12 +254,11 @@ describe('RunsPage sorting and filters', () => {
     vi.mocked(client.listRuns).mockResolvedValue(runs);
     renderPage();
     await screen.findByText('4 new jobs');
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by kind/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by kind' })).getByRole('checkbox', { name: 'Job search' }));
+    await user.click((await openFilter(user, 'kind')).getByRole('checkbox', { name: 'Job search' }));
+    await closeFilters(user);
     expect(order()).toEqual(['run-b', 'run-a']);
-    await user.keyboard('{Escape}');
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by status/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by status' })).getByRole('checkbox', { name: 'Failed' }));
+    await user.click((await openFilter(user, 'status')).getByRole('checkbox', { name: 'Failed' }));
+    await closeFilters(user);
     expect(order()).toEqual(['run-b']);
   });
 
@@ -288,19 +289,15 @@ describe('RunsPage sorting and filters', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search runs' }), 'stopped');
     expect(order()).toEqual(['run-d']);
     await user.clear(screen.getByRole('searchbox', { name: 'Search runs' }));
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by kind/ }));
-    const kindDialog = await screen.findByRole('dialog', { name: 'Filter by kind' });
-    const kinds = within(kindDialog);
-    const optionNames = (dialog: HTMLElement) =>
-      within(dialog).getAllByRole('checkbox').map((c) => c.parentElement?.textContent?.replace(/\d+$/, '') ?? '');
-    expect(optionNames(kindDialog).sort()).toEqual(['Gmail sync', 'Import', 'Job search']);
+    const kinds = await openFilter(user, 'kind');
+    const optionNames = (section: typeof kinds) =>
+      section.getAllByRole('checkbox').map((c) => c.parentElement?.textContent?.replace(/\d+$/, '') ?? '');
+    expect(optionNames(kinds).sort()).toEqual(['Gmail sync', 'Import', 'Job search']);
     await user.click(kinds.getByRole('checkbox', { name: 'Import' }));
     await vi.waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('kind=import_jobs'));
+    await closeFilters(user);
     expect(order()).toEqual(['run-d']);
-    await user.keyboard('{Escape}');
-    await user.click(within(screen.getByRole('group', { name: 'Filter runs' })).getByRole('button', { name: /^Filter by status/ }));
-    const statusDialog = await screen.findByRole('dialog', { name: 'Filter by status' });
-    expect(optionNames(statusDialog)).toEqual(['Running', 'Succeeded', 'Failed', 'Stopped']);
+    expect(optionNames(await openFilter(user, 'status'))).toEqual(['Running', 'Succeeded', 'Failed', 'Stopped']);
   });
 
   it('sorts the Kind column by its label', async () => {
@@ -340,12 +337,12 @@ describe('RunsPage sorting and filters', () => {
       vi.mocked(client.listRuns).mockResolvedValue(runs);
       renderPage();
       await screen.findByText('Agent timed out');
-      const toolbar = screen.getByRole('group', { name: 'Filter runs' });
-      expect(within(toolbar).getByRole('button', { name: 'Filter by started from' })).toBeInTheDocument();
-      expect(within(toolbar).getByRole('button', { name: 'Filter by started to' })).toBeInTheDocument();
-      await user.click(within(toolbar).getByRole('button', { name: 'Filter by finished to' }));
-      const popover = await screen.findByRole('dialog', { name: 'Filter by finished to' });
-      await user.click(within(popover).getByRole('button', { name: /November 2nd, 2026/ }));
+      const dialog = await openFilters(user);
+      expect(dialog.getByRole('button', { name: 'Filter by started' })).toBeInTheDocument();
+      const to = await openDateFilter(user, 'finished', 'to');
+      await user.click(to.getByRole('button', { name: /November 2nd, 2026/ }));
+      expect(dialog.getByRole('button', { name: /^Filter by finished: to / })).toBeInTheDocument();
+      await closeFilters(user);
       expect(order()).toEqual(['run-a']);
     } finally {
       vi.useRealTimers();
@@ -354,7 +351,25 @@ describe('RunsPage sorting and filters', () => {
 });
 
 describe('RunsPage columns (SOW-0060)', () => {
-  it('hides and moves columns, keeping the Cancel action', async () => {
+  stubColumnRowRects();
+
+  it('heads the list "Pinned left" when every column is pinned to the left', async () => {
+    localStorage.setItem(
+      'table-columns:runs',
+      JSON.stringify({ start: ['kind', 'status', 'started', 'finished', 'result', 'actions'] }),
+    );
+    vi.mocked(client.listRuns).mockResolvedValue([makeRun('run-a', 'succeeded', 'sync_mail')]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Showing 1 of 1 runs');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Columns' }));
+    expect(within(menu.getByRole('list', { name: 'Pinned left' })).getAllByRole('checkbox')).toHaveLength(6);
+    expect(menu.getByText('Pinned left')).toBeInTheDocument();
+    expect(menu.queryByRole('list', { name: 'Columns' })).not.toBeInTheDocument();
+  });
+
+  it('hides and drags columns, keeping the Cancel action', async () => {
     vi.mocked(client.listRuns).mockResolvedValue([{ ...makeRun('run-c', 'running', 'sync_mail'), started_at: '2026-11-06T10:00:00' }]);
     const user = userEvent.setup();
     renderPage();
@@ -367,7 +382,7 @@ describe('RunsPage columns (SOW-0060)', () => {
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     const menu = within(await screen.findByRole('dialog', { name: 'Columns' }));
     await user.click(menu.getByRole('checkbox', { name: 'Show Finished' }));
-    await user.click(menu.getByRole('button', { name: 'Move Actions up' }));
+    await dragColumn(user, menu, 'Actions', -2);
     expect(headers()).toEqual(['Kind', 'Status', 'Started', 'Actions', 'Result']);
     const row = within(screen.getByRole('table')).getAllByRole('row')[1]!;
     expect(within(within(row).getAllByRole('cell')[3]!).getByRole('button', { name: /Cancel run/ })).toBeInTheDocument();

@@ -1,7 +1,21 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+  type DragStartEvent,
+  type KeyboardSensorProps,
+  type Modifier,
+  type UniqueIdentifier,
+} from '@dnd-kit/core';
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { type Column, type RowData } from '@tanstack/react-table';
-import { ArrowDownIcon, ArrowLeftToLineIcon, ArrowRightToLineIcon, ArrowUpIcon, Columns3Icon } from 'lucide-react';
-import { canHide, canMove, displayOrder, isDefaultLayout, pinSide } from '../column-layout.js';
+import { ArrowLeftToLineIcon, ArrowRightToLineIcon, Columns3Icon, GripVerticalIcon } from 'lucide-react';
+import { canHide, displayOrder, isDefaultLayout, type PinSide, type Region, regionOf } from '../column-layout.js';
 import type { DataTableFeatures, DataTableModel } from '../hooks/use-data-table.js';
 import { ariaSort, SortButton } from './TableView.js';
 import { Button } from '@/components/ui/button';
@@ -11,6 +25,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 // Sticky offsets come from the measured widths of the pinned columns before (or after) this one.
@@ -19,6 +34,23 @@ function pinStyle<Row extends RowData>(column: Column<DataTableFeatures, Row, un
   if (side === 'start') return { insetInlineStart: column.getStart('start') };
   if (side === 'end') return { insetInlineEnd: column.getAfter('end') };
   return undefined;
+}
+
+// Header cells stick to the top of the table's scroll box (SOW-0063). Borders of a collapsed table stay with
+// the row, so the line under the header is a shadow, combined with a pinned column's edge line.
+function headClass<Row extends RowData>(column: Column<DataTableFeatures, Row, unknown>): string {
+  const side = column.getIsPinned();
+  const startEdge = side === 'start' && column.getIsLastColumn('start');
+  const endEdge = side === 'end' && column.getIsFirstColumn('end');
+  return cn(
+    'sticky top-0 bg-card',
+    side ? 'z-30' : 'z-20',
+    startEdge
+      ? 'shadow-[inset_-1px_0_0_var(--border),inset_0_-1px_0_var(--border)]'
+      : endEdge
+        ? 'shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]'
+        : 'shadow-[inset_0_-1px_0_var(--border)]',
+  );
 }
 
 // A pinned cell is opaque, so it paints the row tints itself; the edge line marks where scrolling starts.
@@ -32,7 +64,8 @@ function pinClass<Row extends RowData>(column: Column<DataTableFeatures, Row, un
   );
 }
 
-export function DataTable<Row extends RowData>({ model }: { model: DataTableModel<Row> }) {
+// `label` names the scroll box ("Jobs table"), a focusable region so the keyboard can scroll it.
+export function DataTable<Row extends RowData>({ model, label }: { model: DataTableModel<Row>; label: string }) {
   const { table, view, setWidths } = model;
   const byId = new Map([...(model.lead ? [model.lead] : []), ...model.columns].map((c) => [c.id, c]));
   const sortable = new Set(view.columns.filter((c) => c.sortValue).map((c) => c.id));
@@ -64,89 +97,249 @@ export function DataTable<Row extends RowData>({ model }: { model: DataTableMode
   }, [pinnedKey, setWidths]);
 
   const edge = (i: number, count: number) => cn(i === 0 && 'pl-4', i === count - 1 && 'pr-4');
-  // Clipped to the card's rounded corners, which opaque pinned cells would otherwise paint over.
+  // Fills the height left on the page, at least 20rem, below which the page scrolls (decisions 4A, 5A). The card
+  // fills it too, so every table page ends at the same edge whatever its row count (SOW-0066, decision 13A);
+  // rows that do not fit scroll, under the sticky header row. The card clips to its rounded corners, which
+  // opaque pinned cells would otherwise paint over.
   return (
-    <Card className="overflow-hidden py-0">
-      <Table>
-        <TableHeader>
-          <TableRow className="group/row">
-            {headers.map((header, i) => {
-              const def = byId.get(header.column.id)!;
-              const sorts = sortable.has(def.id);
+    <div className="flex min-h-80 flex-1 flex-col">
+      {/* The focus ring goes on the card: inside the scroll box the sticky header would cover it. */}
+      <Card className="min-h-0 flex-1 gap-0 overflow-hidden py-0 has-[[data-slot=table-container]:focus-visible]:border-ring has-[[data-slot=table-container]:focus-visible]:ring-[3px] has-[[data-slot=table-container]:focus-visible]:ring-ring/50">
+        <Table
+          containerProps={{
+            role: 'region',
+            'aria-label': label,
+            tabIndex: 0,
+            // scroll-pt-10: a control focused above the visible rows scrolls in below the sticky header, not under it.
+            className: 'min-h-0 flex-1 scroll-pt-10 overflow-auto outline-none',
+          }}
+        >
+          {/* The header cells draw the line themselves (headClass); the row's own border would double it. */}
+          <TableHeader className="[&_tr]:border-b-0">
+            <TableRow className="group/row">
+              {headers.map((header, i) => {
+                const def = byId.get(header.column.id)!;
+                const sorts = sortable.has(def.id);
+                return (
+                  <TableHead
+                    key={header.id}
+                    ref={(el) => {
+                      if (el) heads.current.set(def.id, el);
+                      else heads.current.delete(def.id);
+                    }}
+                    aria-sort={sorts ? ariaSort(view, def.id) : undefined}
+                    // Every header cell is sticky (to the top); this says which ones are pinned sideways.
+                    data-pinned={header.column.getIsPinned() || undefined}
+                    className={cn(def.headClassName, edge(i, headers.length), headClass(header.column))}
+                    style={pinStyle(header.column)}
+                  >
+                    {def.hideLabel ? (
+                      <span className="sr-only">{def.label}</span>
+                    ) : sorts ? (
+                      <SortButton view={view} id={def.id}>
+                        {def.label}
+                      </SortButton>
+                    ) : (
+                      def.label
+                    )}
+                  </TableHead>
+                );
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.map((row) => {
+              const cells = row.getVisibleCells();
               return (
-                <TableHead
-                  key={header.id}
-                  ref={(el) => {
-                    if (el) heads.current.set(def.id, el);
-                    else heads.current.delete(def.id);
-                  }}
-                  aria-sort={sorts ? ariaSort(view, def.id) : undefined}
-                  className={cn(def.headClassName, edge(i, headers.length), pinClass(header.column))}
-                  style={pinStyle(header.column)}
-                >
-                  {def.hideLabel ? (
-                    <span className="sr-only">{def.label}</span>
-                  ) : sorts ? (
-                    <SortButton view={view} id={def.id}>
-                      {def.label}
-                    </SortButton>
-                  ) : (
-                    def.label
-                  )}
-                </TableHead>
+                <TableRow key={row.id} className="group/row">
+                  {cells.map((cell, i) => {
+                    const def = byId.get(cell.column.id)!;
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        className={cn(def.cellClassName, edge(i, cells.length), pinClass(cell.column))}
+                        style={pinStyle(cell.column)}
+                        title={def.cellTitle?.(row.original)}
+                      >
+                        {def.cell(row.original)}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
               );
             })}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows.map((row) => {
-            const cells = row.getVisibleCells();
-            return (
-              <TableRow key={row.id} className="group/row">
-                {cells.map((cell, i) => {
-                  const def = byId.get(cell.column.id)!;
-                  return (
-                    <TableCell
-                      key={cell.id}
-                      className={cn(def.cellClassName, edge(i, cells.length), pinClass(cell.column))}
-                      style={pinStyle(cell.column)}
-                      title={def.cellTitle?.(row.original)}
-                    >
-                      {def.cell(row.original)}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </Card>
+          </TableBody>
+        </Table>
+      </Card>
+    </div>
   );
 }
 
-type Control = 'up' | 'down' | 'start' | 'end' | 'reset';
-const OTHER_ARROW: Partial<Record<Control, Control>> = { up: 'down', down: 'up' };
+type Control = 'handle' | 'start' | 'end' | 'reset';
 
-// The toolbar's "Columns" popover (decision 3A): show, move and pin each column, or reset them all.
+const GROUPS: ReadonlyArray<{ region: Region; label: string }> = [
+  { region: 'start', label: 'Pinned left' },
+  { region: 'none', label: 'Not pinned' },
+  { region: 'end', label: 'Pinned right' },
+];
+
+// Decision 6A: the tooltip says what a click does now.
+const PIN_TIP: Record<PinSide, string> = {
+  start: 'Pin to the left: keeps this column at the left edge while the table scrolls sideways.',
+  end: 'Pin to the right: keeps this column at the right edge while the table scrolls sideways.',
+};
+const UNPIN_TIP = 'Unpin: this column scrolls with the others again.';
+
+// dnd-kit 6 keeps a keyboard drag listening on the whole document when its DndContext unmounts (the popover
+// closed mid-drag), so the next Space or Enter anywhere would drop the column. This sensor cancels such a drag
+// on unmount instead (SOW-0061 review decision 1B). One keyboard drag can be active at a time.
+let liveKeyboardDrag: ColumnKeyboardSensor | null = null;
+
+class ColumnKeyboardSensor extends KeyboardSensor {
+  constructor(props: KeyboardSensorProps) {
+    const release = () => {
+      if (liveKeyboardDrag === this) liveKeyboardDrag = null;
+    };
+    super({
+      ...props,
+      onEnd: () => {
+        release();
+        props.onEnd();
+      },
+      onCancel: () => {
+        release();
+        props.onCancel();
+      },
+    });
+    liveKeyboardDrag = this;
+  }
+
+  static setup() {
+    return () => {
+      const drag = liveKeyboardDrag;
+      liveKeyboardDrag = null;
+      // Private in the typings; it removes the document listeners and reports the cancel. Covered by the
+      // JobsPage test "cancels a keyboard drag when the popover closes".
+      (drag as unknown as { handleCancel(event: Event): void } | null)?.handleCancel(new Event('cancel'));
+    };
+  }
+}
+
+// The list is one column wide, so a dragged row only follows the pointer up and down.
+const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
+
+interface RowProps {
+  column: string;
+  label: string;
+  region: Region;
+  // The region of the column being dragged; rows of other regions are no drop target (decision 4A).
+  dragRegion: Region | null;
+  checkboxId: string;
+  always: boolean;
+  shown: boolean;
+  hideable: boolean;
+  onShow: (shown: boolean) => void;
+  // `keyboard`: pressed with Enter or Space, so focus must follow the row (decision 2A in the review).
+  onPin: (side: PinSide, keyboard: boolean) => void;
+}
+
+function ColumnRow({ column, label, region, dragRegion, checkboxId, always, shown, hideable, onShow, onPin }: RowProps) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: column,
+    disabled: { draggable: false, droppable: dragRegion !== null && dragRegion !== region },
+  });
+  const pinButton = (side: PinSide) => {
+    const pressed = region === side;
+    const Icon = side === 'start' ? ArrowLeftToLineIcon : ArrowRightToLineIcon;
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant={pressed ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            aria-label={`Pin ${label} to the ${side === 'start' ? 'left' : 'right'}`}
+            aria-pressed={pressed}
+            data-column={column}
+            data-control={side}
+            onClick={(e) => onPin(side, e.detail === 0)}
+          >
+            <Icon aria-hidden="true" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-64">{pressed ? UNPIN_TIP : PIN_TIP[side]}</TooltipContent>
+      </Tooltip>
+    );
+  };
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
+      className={cn(
+        'flex items-center gap-2 rounded-sm bg-popover px-1 py-0.5',
+        isDragging && 'relative z-10 bg-accent shadow-sm',
+      )}
+    >
+      <Button
+        ref={setActivatorNodeRef}
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder ${label}`}
+        data-column={column}
+        data-control="handle"
+      >
+        <GripVerticalIcon aria-hidden="true" />
+      </Button>
+      <Checkbox
+        id={checkboxId}
+        aria-label={`Show ${label}`}
+        checked={shown}
+        disabled={always || (shown && !hideable)}
+        onCheckedChange={(v) => onShow(v === true)}
+      />
+      <Label htmlFor={checkboxId} className="min-w-0 flex-1 font-normal">
+        <span className="truncate">{label}</span>
+        {always && <span className="text-xs text-muted-foreground">Always shown</span>}
+      </Label>
+      {pinButton('start')}
+      {pinButton('end')}
+    </li>
+  );
+}
+
+// The toolbar's "Columns" popover (decision 3A): show, drag and pin each column, or reset them all.
 export function ColumnsMenu<Row extends RowData>({ model }: { model: DataTableModel<Row> }) {
   const id = useId();
   const { layout, spec } = model;
   const labels = new Map(model.columns.map((c) => [c.id, c.label]));
   const ids = displayOrder(layout);
+  const groups = GROUPS.map((g) => ({ ...g, ids: ids.filter((c) => regionOf(layout, c) === g.region) })).filter(
+    (g) => g.ids.length > 0,
+  );
+  // Decision 4A: headings whenever anything is pinned, even when every column is pinned to one side.
+  const grouped = layout.start.length + layout.end.length > 0;
+  const [dragRegion, setDragRegion] = useState<Region | null>(null);
+  const keyboardDrag = useRef(false);
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(ColumnKeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const list = useRef<HTMLDivElement>(null);
-  // The control a keyboard user just pressed. React moves a row's node when its column moves down or
-  // changes region, and a pressed arrow turns off at the end of its region; both drop focus to <body>.
+  // The control a keyboard user just pressed. React moves a row's node when its column moves or changes
+  // region, which drops focus to <body>; this puts it back.
   const pressed = useRef<{ column: string; control: Control } | null>(null);
   useLayoutEffect(() => {
     const target = pressed.current;
     pressed.current = null;
     const root = list.current;
     if (!target || !root) return;
-    const find = (column: string, control: Control) =>
-      root.querySelector<HTMLButtonElement>(`[data-column="${CSS.escape(column)}"][data-control="${control}"]`);
-    let el = find(target.column, target.control);
-    if (el?.disabled) el = find(target.column, OTHER_ARROW[target.control] ?? target.control);
+    let el = root.querySelector<HTMLButtonElement>(
+      `[data-column="${CSS.escape(target.column)}"][data-control="${target.control}"]`,
+    );
     if (!el || el.disabled) el = root.querySelector<HTMLButtonElement>('button:not(:disabled)');
     el?.focus();
   }, [layout]);
@@ -154,6 +347,31 @@ export function ColumnsMenu<Row extends RowData>({ model }: { model: DataTableMo
     pressed.current = { column, control };
     change();
   };
+
+  const name = (column: UniqueIdentifier) => labels.get(String(column)) ?? String(column);
+  const place = (column: UniqueIdentifier) => {
+    const region = groups.find((g) => g.ids.includes(String(column)));
+    return region ? `position ${region.ids.indexOf(String(column)) + 1} of ${region.ids.length}` : '';
+  };
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${name(active.id)}, ${place(active.id)}.`,
+    onDragOver: ({ active, over }) => (over ? `${name(active.id)} is at ${place(over.id)}.` : `${name(active.id)} is not over a position.`),
+    onDragEnd: ({ active, over }) => (over ? `${name(active.id)} dropped at ${place(over.id)}.` : `${name(active.id)} dropped.`),
+    onDragCancel: ({ active }) => `Moving ${name(active.id)} was cancelled.`,
+  };
+  const onDragStart = ({ active, activatorEvent }: DragStartEvent) => {
+    keyboardDrag.current = activatorEvent instanceof KeyboardEvent;
+    setDragRegion(regionOf(layout, String(active.id)));
+  };
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragRegion(null);
+    const column = String(active.id);
+    if (!over || over.id === active.id) return;
+    const change = () => model.move(column, String(over.id));
+    if (keyboardDrag.current) act(column, 'handle', change);
+    else change();
+  };
+
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -162,78 +380,70 @@ export function ColumnsMenu<Row extends RowData>({ model }: { model: DataTableMo
           Columns
         </Button>
       </PopoverTrigger>
-      <PopoverContent ref={list} align="end" aria-label="Columns" className="w-auto min-w-72 p-2">
-        <ul aria-label="Columns" className="flex flex-col gap-0.5">
-          {ids.map((c) => {
-            const label = labels.get(c)!;
-            const always = spec.alwaysShown.includes(c);
-            const shown = !layout.hidden.includes(c);
-            const side = pinSide(layout, c);
-            return (
-              <li key={c} className="flex items-center gap-2 rounded-sm px-1 py-0.5">
-                <Checkbox
-                  id={`${id}-${c}`}
-                  aria-label={`Show ${label}`}
-                  checked={shown}
-                  disabled={always || (shown && !canHide(layout, c, spec))}
-                  onCheckedChange={(v) => model.setHidden(c, v !== true)}
-                />
-                <Label htmlFor={`${id}-${c}`} className="min-w-0 flex-1 font-normal">
-                  <span className="truncate">{label}</span>
-                  {always && <span className="text-xs text-muted-foreground">Always shown</span>}
-                </Label>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Move ${label} up`}
-                  disabled={!canMove(layout, c, -1)}
-                  data-column={c}
-                  data-control="up"
-                  onClick={() => act(c, 'up', () => model.move(c, -1))}
-                >
-                  <ArrowUpIcon aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Move ${label} down`}
-                  disabled={!canMove(layout, c, 1)}
-                  data-column={c}
-                  data-control="down"
-                  onClick={() => act(c, 'down', () => model.move(c, 1))}
-                >
-                  <ArrowDownIcon aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant={side === 'start' ? 'secondary' : 'ghost'}
-                  size="icon-sm"
-                  aria-label={`Pin ${label} to the left`}
-                  aria-pressed={side === 'start'}
-                  data-column={c}
-                  data-control="start"
-                  onClick={() => act(c, 'start', () => model.pin(c, side === 'start' ? null : 'start'))}
-                >
-                  <ArrowLeftToLineIcon aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant={side === 'end' ? 'secondary' : 'ghost'}
-                  size="icon-sm"
-                  aria-label={`Pin ${label} to the right`}
-                  aria-pressed={side === 'end'}
-                  data-column={c}
-                  data-control="end"
-                  onClick={() => act(c, 'end', () => model.pin(c, side === 'end' ? null : 'end'))}
-                >
-                  <ArrowRightToLineIcon aria-hidden="true" />
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
+      <PopoverContent
+        ref={list}
+        align="end"
+        aria-label="Columns"
+        className="w-auto min-w-72 p-2"
+        // Escape cancels a keyboard drag; the popover sees the key first and must stay open for it.
+        onEscapeKeyDown={(e) => {
+          if (dragRegion !== null) e.preventDefault();
+        }}
+      >
+        {/* A tip covers the arrows of the row above; it closes when the pointer leaves its arrow so those stay reachable. */}
+        <TooltipProvider disableHoverableContent>
+          <DndContext
+            sensors={sensors}
+            modifiers={[verticalOnly]}
+            accessibility={{ announcements }}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            onDragCancel={() => setDragRegion(null)}
+          >
+            {groups.map((g, i) => (
+              <Fragment key={g.region}>
+                {i > 0 && <Separator className="my-1" />}
+                {/* Labels only mark the pinned groups (decision 4A); the unpinned list is named for screen readers. */}
+                {grouped && g.region !== 'none' && (
+                  <p id={`${id}-${g.region}`} className="px-1 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
+                    {g.label}
+                  </p>
+                )}
+                <SortableContext items={g.ids} strategy={verticalListSortingStrategy}>
+                  <ul
+                    aria-label={!grouped ? 'Columns' : g.region === 'none' ? g.label : undefined}
+                    aria-labelledby={grouped && g.region !== 'none' ? `${id}-${g.region}` : undefined}
+                    className="flex flex-col gap-0.5"
+                  >
+                    {g.ids.map((c) => {
+                      const shown = !layout.hidden.includes(c);
+                      return (
+                        <ColumnRow
+                          key={c}
+                          column={c}
+                          label={labels.get(c)!}
+                          region={g.region}
+                          dragRegion={dragRegion}
+                          checkboxId={`${id}-${c}`}
+                          always={spec.alwaysShown.includes(c)}
+                          shown={shown}
+                          hideable={canHide(layout, c, spec)}
+                          onShow={(v) => model.setHidden(c, !v)}
+                          onPin={(side, keyboard) => {
+                            const change = () => model.pin(c, g.region === side ? null : side);
+                            // After a click, focus on the moved row would open its tooltip away from the pointer.
+                            if (keyboard) act(c, side, change);
+                            else change();
+                          }}
+                        />
+                      );
+                    })}
+                  </ul>
+                </SortableContext>
+              </Fragment>
+            ))}
+          </DndContext>
+        </TooltipProvider>
         <Separator className="my-2" />
         <Button
           type="button"

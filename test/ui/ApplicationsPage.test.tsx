@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationsPage } from '../../src/ui/pages/ApplicationsPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
+import { dragColumn, stubColumnRowRects } from './columns-drag.js';
+import { closeFilters, FILTERS_BUTTON, filterTrigger, openDateFilter, openFilter } from './filters.js';
 import { useListReturnHref, useListReturnState } from '../../src/ui/hooks/use-table-view.js';
 import { ONE_TIME_VIEW } from '../../src/ui/view-storage.js';
 
@@ -186,8 +188,6 @@ describe('ApplicationsPage sorting and filters', () => {
     { ...app, id: 'a1', company: 'Acme', role: 'Platform Engineer', status: 'applied', applied_at: '2026-11-01T09:00:00' },
   ];
   const companies = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]!.textContent);
-  const dateButton = (bound: 'from' | 'to') =>
-    within(screen.getByRole('group', { name: 'Filter applications' })).getByRole('button', { name: new RegExp(`^Filter by applied ${bound}($|:)`) });
   const dayText = (y: number, m: number, d: number) => new Date(y, m, d).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
   beforeEach(() => {
@@ -218,11 +218,14 @@ describe('ApplicationsPage sorting and filters', () => {
   });
 
   it('filters the Applied date from a day on, leaving out applications without one', async () => {
+    const user = userEvent.setup();
     renderPage('?applied=2026-10-01..');
     await screen.findByText('Acme');
     expect(companies()).toEqual(['Globex', 'Acme']);
-    expect(dateButton('from')).toHaveTextContent(new RegExp(`^Applied from.*${dayText(2026, 9, 1)}`));
-    expect(dateButton('to')).toHaveAccessibleName('Filter by applied to');
+    expect(screen.getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent('1 filter applied');
+    const trigger = await filterTrigger(user, 'applied');
+    expect(trigger).toHaveAccessibleName(`Filter by applied: from ${dayText(2026, 9, 1)}`);
+    expect(trigger).toHaveTextContent(new RegExp(`^Applied.*from ${dayText(2026, 9, 1)}$`));
   });
 
   it('keeps every application on or after a picked "Applied from" day, with no end', async () => {
@@ -232,9 +235,8 @@ describe('ApplicationsPage sorting and filters', () => {
       const user = userEvent.setup();
       renderPage();
       await screen.findByText('Acme');
-      await user.click(dateButton('from'));
-      const popover = await screen.findByRole('dialog', { name: 'Filter by applied from' });
-      await user.click(within(popover).getByRole('button', { name: /November 3rd, 2026/ }));
+      await user.click((await openDateFilter(user, 'applied', 'from')).getByRole('button', { name: /November 3rd, 2026/ }));
+      await closeFilters(user);
       expect(companies()).toEqual(['Globex']);
       expect(screen.getByTestId('search')).toHaveTextContent(/^\?applied=2026-11-03\.\.$/);
     } finally {
@@ -249,9 +251,8 @@ describe('ApplicationsPage sorting and filters', () => {
       const user = userEvent.setup();
       renderPage();
       await screen.findByText('Acme');
-      await user.click(dateButton('to'));
-      const popover = await screen.findByRole('dialog', { name: 'Filter by applied to' });
-      await user.click(within(popover).getByRole('button', { name: /November 3rd, 2026/ }));
+      await user.click((await openDateFilter(user, 'applied', 'to')).getByRole('button', { name: /November 3rd, 2026/ }));
+      await closeFilters(user);
       expect(companies()).toEqual(['Acme']);
       expect(screen.getByTestId('search')).toHaveTextContent(/^\?applied=\.\.2026-11-03$/);
     } finally {
@@ -263,15 +264,12 @@ describe('ApplicationsPage sorting and filters', () => {
     const user = userEvent.setup();
     renderPage('?applied=2026-11-02..2026-11-05');
     await screen.findByText('Globex');
-    await user.click(dateButton('from'));
-    const from = await screen.findByRole('dialog', { name: 'Filter by applied from' });
-    expect(within(from).getByRole('button', { name: /November 5th, 2026/ })).toBeEnabled();
-    expect(within(from).getByRole('button', { name: /November 6th, 2026/ })).toBeDisabled();
-    await user.keyboard('{Escape}');
-    await user.click(dateButton('to'));
-    const to = await screen.findByRole('dialog', { name: 'Filter by applied to' });
-    expect(within(to).getByRole('button', { name: /November 2nd, 2026/ })).toBeEnabled();
-    expect(within(to).getByRole('button', { name: /November 1st, 2026/ })).toBeDisabled();
+    const from = await openDateFilter(user, 'applied', 'from');
+    expect(from.getByRole('button', { name: /November 5th, 2026/ })).toBeEnabled();
+    expect(from.getByRole('button', { name: /November 6th, 2026/ })).toBeDisabled();
+    const to = await openDateFilter(user, 'applied', 'to');
+    expect(to.getByRole('button', { name: /November 2nd, 2026/ })).toBeEnabled();
+    expect(to.getByRole('button', { name: /November 1st, 2026/ })).toBeDisabled();
   });
 
   it('clears one end and keeps the other', async () => {
@@ -279,8 +277,8 @@ describe('ApplicationsPage sorting and filters', () => {
     renderPage('?applied=2026-10-01..2026-11-02');
     await screen.findByText('Acme');
     expect(companies()).toEqual(['Acme']);
-    await user.click(dateButton('to'));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by applied to' })).getByRole('button', { name: 'Clear' }));
+    await user.click((await openDateFilter(user, 'applied', 'to')).getByRole('button', { name: 'Clear' }));
+    await closeFilters(user);
     expect(companies()).toEqual(['Globex', 'Acme']);
     expect(screen.getByTestId('search')).toHaveTextContent(/^\?applied=2026-10-01\.\.$/);
   });
@@ -290,8 +288,8 @@ describe('ApplicationsPage sorting and filters', () => {
     renderPage('?role=engineer');
     await screen.findByText('Acme');
     expect(companies()).toEqual(['Globex', 'Acme']);
-    await user.click(within(screen.getByRole('group', { name: 'Filter applications' })).getByRole('button', { name: /^Filter by company/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by company' })).getByRole('checkbox', { name: 'Acme' }));
+    await user.click((await openFilter(user, 'company')).getByRole('checkbox', { name: 'Acme' }));
+    await closeFilters(user);
     expect(companies()).toEqual(['Acme']);
   });
 
@@ -348,9 +346,29 @@ describe('ApplicationsPage shared view', () => {
     await screen.findByText('Acme');
     await user.click(within(screen.getByRole('columnheader', { name: /^Company/ })).getByRole('button'));
     expect(localStorage.getItem(STORAGE_KEY)).toBe('sort=company');
-    await user.click(bar().getByRole('button', { name: 'Filter by company' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filter by company' })).getByRole('checkbox', { name: /^Globex/ }));
+    await user.click((await openFilter(user, 'company')).getByRole('checkbox', { name: /^Globex/ }));
     expect(localStorage.getItem(STORAGE_KEY)).toBe('sort=company&company=Globex');
+  });
+
+  it('"Clear all filters" clears and saves the filters, keeping the search and sort', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(STORAGE_KEY, 'q=engineer&sort=company&company=Acme&status=applied');
+    renderPage();
+    await waitFor(() => expect(search()).toHaveTextContent('?q=engineer&sort=company&company=Acme&status=applied'));
+    expect(bar().getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent('2 filters applied');
+    await user.click(bar().getByRole('button', { name: FILTERS_BUTTON }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Filter applications' }));
+    expect(dialog.getByRole('status')).toHaveTextContent('Showing 1 of 2 applications');
+    await user.click(dialog.getByRole('button', { name: 'Clear all filters' }));
+    await waitFor(() => expect(search()).toHaveTextContent(/^\?q=engineer&sort=company$/));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('q=engineer&sort=company');
+    expect(dialog.getByRole('status')).toHaveTextContent('Showing 2 of 2 applications');
+    expect(dialog.getByRole('button', { name: 'Clear all filters' })).toBeDisabled();
+    // Focus stays in the dialog rather than on the button that just turned off.
+    expect(screen.getByRole('dialog', { name: 'Filter applications' })).toHaveFocus();
+    await closeFilters(user);
+    expect(bar().getByRole('button', { name: FILTERS_BUTTON })).toHaveTextContent(/^Filters$/);
+    expect(companies()).toEqual(['Acme', 'Globex']);
   });
 
   it('Reset clears the saved filters and does not load them back', async () => {
@@ -547,10 +565,7 @@ describe('ApplicationsPage Furthest step (SOW-0057)', () => {
     { application_id: 'a3', from_status: 'applied', to_status: 'rejected', changed_at: '2026-11-02T09:00:00Z' },
   ] as const;
   const companies = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]!.textContent);
-  const openFilter = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(within(screen.getByRole('group', { name: 'Filter applications' })).getByRole('button', { name: /^Filter by furthest step/ }));
-    return within(await screen.findByRole('dialog', { name: 'Filter by furthest step' }));
-  };
+  const openStep = (user: ReturnType<typeof userEvent.setup>) => openFilter(user, 'furthest step');
 
   beforeEach(() => {
     vi.mocked(client.listApplications).mockResolvedValue(apps as never);
@@ -570,10 +585,11 @@ describe('ApplicationsPage Furthest step (SOW-0057)', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Globex');
-    const dialog = await openFilter(user);
+    const dialog = await openStep(user);
     expect(dialog.getAllByRole('checkbox')).toHaveLength(3);
     for (const name of ['Applied', 'Interview', 'Not sent']) expect(dialog.getByRole('checkbox', { name })).toBeInTheDocument();
     await user.click(dialog.getByRole('checkbox', { name: 'Not sent' }));
+    await closeFilters(user);
     expect(companies()).toEqual(['Umbrella']);
     expect(screen.getByTestId('search')).toHaveTextContent('?reached=');
   });
@@ -621,17 +637,19 @@ describe('ApplicationsPage Furthest step (SOW-0057)', () => {
     await screen.findByText(/^Merged 2 applications/);
     expect(companies()).toEqual(['Initech', 'Acme']);
     // Acme now reached the interview through Globex's history, so it leaves the Applied step.
-    const filter = await openFilter(user);
+    const filter = await openStep(user);
     // Option counts: Initech at Applied, Acme at Interview (Globex is gone), Umbrella not sent.
     expect(filter.getByRole('checkbox', { name: 'Applied' }).parentElement).toHaveTextContent(/1$/);
     expect(filter.getByRole('checkbox', { name: 'Interview' }).parentElement).toHaveTextContent(/1$/);
     await user.click(filter.getByRole('checkbox', { name: 'Applied' }));
+    await closeFilters(user);
     expect(companies()).toEqual(['Acme']);
   });
 });
 
 
 describe('ApplicationsPage columns (SOW-0060)', () => {
+  stubColumnRowRects();
   const apps = [
     { ...app, id: 'a2', company: 'Globex', role: 'Data Engineer', status: 'interview', url: null, applied_at: '2026-11-02T10:00:00' },
     { ...app, id: 'a1', company: 'Acme', role: 'Platform Engineer', status: 'applied', url: null, applied_at: '2026-11-01T10:00:00' },
@@ -662,18 +680,18 @@ describe('ApplicationsPage columns (SOW-0060)', () => {
       'Show Actions',
     ]);
     const select = () => screen.getByRole('columnheader', { name: 'Select' });
-    expect(select()).not.toHaveClass('sticky');
+    expect(select()).not.toHaveAttribute('data-pinned');
 
     await user.click(menu.getByRole('button', { name: 'Pin Applied to the left' }));
     expect(headers()).toEqual(['Select', 'Applied', 'Company', 'Role', 'Status', 'Actions']);
-    expect(select()).toHaveClass('sticky');
+    expect(select()).toHaveAttribute('data-pinned', 'start');
     const cells = within(within(screen.getByRole('table')).getAllByRole('row')[1]!).getAllByRole('cell');
     expect(within(cells[0]!).getByRole('checkbox', { name: 'Select Globex - Data Engineer' })).toBeInTheDocument();
     expect(cells[0]).toHaveClass('sticky');
     expect(JSON.parse(localStorage.getItem('table-columns:applications')!).start).toEqual(['applied']);
 
     await user.click(menu.getByRole('button', { name: 'Pin Applied to the left' }));
-    expect(select()).not.toHaveClass('sticky');
+    expect(select()).not.toHaveAttribute('data-pinned');
   });
 
   it('keeps focus on a row control after it changes the page state', async () => {
@@ -686,21 +704,20 @@ describe('ApplicationsPage columns (SOW-0060)', () => {
     expect(box).toHaveFocus();
   });
 
-  it('keeps keyboard focus in the Columns popover while moving and pinning', async () => {
+  it('keeps keyboard focus in the Columns popover while dragging and pinning', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Globex');
     const menu = await openColumns(user);
-    await user.click(menu.getByRole('button', { name: 'Move Company down' }));
-    expect(menu.getByRole('button', { name: 'Move Company down' })).toHaveFocus();
+    await dragColumn(user, menu, 'Company', 2);
+    expect(menu.getByRole('button', { name: 'Reorder Company' })).toHaveFocus();
+    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Company', 'Applied', 'Actions']);
+    // Past the last row of its group the column stays where it is.
+    await dragColumn(user, menu, 'Company', 5);
+    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Applied', 'Actions', 'Company']);
+    expect(menu.getByRole('button', { name: 'Reorder Company' })).toHaveFocus();
+    menu.getByRole('button', { name: 'Pin Company to the left' }).focus();
     await user.keyboard('{Enter}');
-    await user.keyboard('{Enter}');
-    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Applied', 'Company', 'Actions']);
-    // At the end of its region the pressed arrow turns off, so focus moves to the other one.
-    await user.keyboard('{Enter}');
-    expect(menu.getByRole('button', { name: 'Move Company down' })).toBeDisabled();
-    expect(menu.getByRole('button', { name: 'Move Company up' })).toHaveFocus();
-    await user.click(menu.getByRole('button', { name: 'Pin Company to the left' }));
     expect(menu.getByRole('button', { name: 'Pin Company to the left' })).toHaveFocus();
   });
 
