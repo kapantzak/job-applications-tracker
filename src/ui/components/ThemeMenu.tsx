@@ -24,7 +24,7 @@ export function ThemeMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <SidebarMenuButton aria-label={`Theme: ${current.label}`}>
+        <SidebarMenuButton aria-label={`Theme: ${current.label}`} tooltip={`Theme: ${current.label}`}>
           <Icon />
           <span>Theme: {current.label}</span>
         </SidebarMenuButton>

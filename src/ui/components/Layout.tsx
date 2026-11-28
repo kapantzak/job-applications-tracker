@@ -6,6 +6,8 @@ import {
   HistoryIcon,
   InboxIcon,
   LayoutDashboardIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   SettingsIcon,
   UserIcon,
   UsersIcon,
@@ -24,10 +26,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import type { Profile, UpdateStatus } from '../../server/domain/types.js';
 import { ApiError, getProfileBySlug, getUpdate, listApplicationProposals, listProposals } from '../api/client.js';
 import { profilePath, ProfileShellContext, type ProfileShell } from '../profile-route.js';
+import { readSidebarOpen, storeSidebarOpen } from '../sidebar-state.js';
 import { HelpMenu } from './HelpMenu.js';
 import { LogoMark } from './LogoMark.js';
 import { ThemeMenu } from './ThemeMenu.js';
@@ -78,31 +82,142 @@ interface LookupFailure {
 }
 
 function NavMenu({ items, pathname, pending }: { items: NavItem[]; pathname: string; pending: number }) {
+  const collapsed = useSidebar().state === 'collapsed';
   return (
     <SidebarMenu>
-      {items.map((item) => (
-        <SidebarMenuItem key={item.to}>
-          <SidebarMenuButton asChild isActive={!!matchPath({ path: item.to, end: item.end ?? false }, pathname)}>
-            <NavLink to={item.to} end={item.end}>
-              <item.icon />
-              <span>
-                {item.label}
-                {/* The visible count is a sibling badge; repeat it here so the link name carries it. */}
-                {item.badge && pending > 0 && <span className="sr-only">, {pending} pending</span>}
-              </span>
-            </NavLink>
-          </SidebarMenuButton>
-          {item.badge && pending > 0 && (
-            <SidebarMenuBadge
-              // Keep white text on red; the sidebar's hover/active text colours would otherwise win.
-              className="bg-destructive text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
+      {items.map((item) => {
+        const count = item.badge && pending > 0 ? pending : 0;
+        return (
+          <SidebarMenuItem key={item.to}>
+            <SidebarMenuButton
+              asChild
+              isActive={!!matchPath({ path: item.to, end: item.end ?? false }, pathname)}
+              tooltip={count ? `${item.label}: ${count} pending` : item.label}
             >
-              {pending}
-            </SidebarMenuBadge>
-          )}
-        </SidebarMenuItem>
-      ))}
+              <NavLink to={item.to} end={item.end}>
+                <item.icon />
+                {/* Collapsed, the badge is hidden, so the count sits on the icon (decision 9A). */}
+                {collapsed && count > 0 && (
+                  <span
+                    aria-hidden="true"
+                    data-slot="collapsed-count"
+                    className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-[10px] leading-none font-medium text-white tabular-nums"
+                  >
+                    {count}
+                  </span>
+                )}
+                <span>
+                  {item.label}
+                  {/* The visible count is a sibling badge; repeat it here so the link name carries it. */}
+                  {count > 0 && <span className="sr-only">, {count} pending</span>}
+                </span>
+              </NavLink>
+            </SidebarMenuButton>
+            {count > 0 && (
+              <SidebarMenuBadge
+                // Keep white text on red; the sidebar's hover/active text colours would otherwise win.
+                className="bg-destructive text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
+              >
+                {count}
+              </SidebarMenuBadge>
+            )}
+          </SidebarMenuItem>
+        );
+      })}
     </SidebarMenu>
+  );
+}
+
+function SidebarToggle() {
+  const { open, toggleSidebar } = useSidebar();
+  const label = open ? 'Collapse sidebar' : 'Expand sidebar';
+  const Icon = open ? PanelLeftCloseIcon : PanelLeftOpenIcon;
+  return (
+    <SidebarMenuButton type="button" tooltip={label} onClick={toggleSidebar}>
+      <Icon />
+      <span>{label}</span>
+    </SidebarMenuButton>
+  );
+}
+
+interface AppSidebarProps {
+  slug: string | null;
+  profileName: string | null;
+  pathname: string;
+  pending: number;
+  update: UpdateStatus | null;
+}
+
+function AppSidebar({ slug, profileName, pathname, pending, update }: AppSidebarProps) {
+  const collapsed = useSidebar().state === 'collapsed';
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        {slug ? (
+          // Inside a profile the header names it and leads back to all profiles (SOW-0015).
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                size="lg"
+                // The large size has no padding as icons, made for a 2rem avatar; this holds a 1rem arrow.
+                className="group-data-[collapsible=icon]:p-2!"
+                // The tooltip names the profile while collapsed; expanded, the title shows a cut-off name.
+                title={collapsed ? undefined : (profileName ?? undefined)}
+                tooltip={`Back to profiles: ${profileName ?? 'Profile'}`}
+              >
+                <Link to="/">
+                  <ArrowLeftIcon />
+                  <span className="font-semibold">
+                    <span className="sr-only">Back to profiles:</span> {profileName ?? 'Profile'}
+                  </span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        ) : (
+          <div className="flex items-center gap-2 px-2 py-1.5 group-data-[collapsible=icon]:px-0.5">
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <LogoMark className="size-5" data-testid="app-logo" />
+            </div>
+            <span className="font-semibold group-data-[collapsible=icon]:hidden">Job Tracker</span>
+          </div>
+        )}
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            {slug ? (
+              <>
+                <nav aria-label="Profile">
+                  <NavMenu items={profileNav(slug)} pathname={pathname} pending={pending} />
+                </nav>
+                <nav aria-label="Main" className="mt-4">
+                  <NavMenu items={[SETTINGS_ITEM]} pathname={pathname} pending={0} />
+                </nav>
+              </>
+            ) : (
+              <nav aria-label="Main">
+                <NavMenu items={[PROFILES_ITEM, SETTINGS_ITEM]} pathname={pathname} pending={0} />
+              </nav>
+            )}
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <HelpMenu update={update} />
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <ThemeMenu />
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarToggle />
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
   );
 }
 
@@ -203,6 +318,12 @@ export function Layout() {
       setVersion((v) => v + 1);
     }
   }, []);
+  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
+  const changeSidebarOpen = useCallback((open: boolean) => {
+    setSidebarOpen(open);
+    storeSidebarOpen(open);
+  }, []);
+
   const shell = useMemo<ProfileShell>(
     () => ({
       status,
@@ -214,64 +335,9 @@ export function Layout() {
   );
 
   return (
-    // Desktop-only app (design section 3): the sidebar stays fixed and never collapses.
-    <SidebarProvider>
-      <Sidebar collapsible="none" className="sticky top-0 h-svh border-r">
-        <SidebarHeader>
-          {slug ? (
-            // Inside a profile the header names it and leads back to all profiles (SOW-0015).
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild size="lg" title={current?.name}>
-                  <Link to="/">
-                    <ArrowLeftIcon />
-                    <span className="font-semibold">
-                      <span className="sr-only">Back to profiles:</span> {current?.name ?? 'Profile'}
-                    </span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          ) : (
-            <div className="flex items-center gap-2 px-2 py-1.5">
-              <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <LogoMark className="size-5" data-testid="app-logo" />
-              </div>
-              <span className="font-semibold">Job Tracker</span>
-            </div>
-          )}
-        </SidebarHeader>
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              {slug ? (
-                <>
-                  <nav aria-label="Profile">
-                    <NavMenu items={profileNav(slug)} pathname={pathname} pending={pending} />
-                  </nav>
-                  <nav aria-label="Main" className="mt-4">
-                    <NavMenu items={[SETTINGS_ITEM]} pathname={pathname} pending={0} />
-                  </nav>
-                </>
-              ) : (
-                <nav aria-label="Main">
-                  <NavMenu items={[PROFILES_ITEM, SETTINGS_ITEM]} pathname={pathname} pending={0} />
-                </nav>
-              )}
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
-        <SidebarFooter>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <HelpMenu update={update} />
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <ThemeMenu />
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
-      </Sidebar>
+    // Expanded or collapsed to icons (SOW-0062), remembered in this browser; never a slide-out panel.
+    <SidebarProvider open={sidebarOpen} onOpenChange={changeSidebarOpen}>
+      <AppSidebar slug={slug} profileName={current?.name ?? null} pathname={pathname} pending={pending} update={update} />
       {/* A flex item grows to fit its widest child by default; min-w-0 keeps wide content (the
           Journey graph, tables) scrolling inside its own box instead of the whole page (SOW-0052). */}
       <SidebarInset className="min-w-0">

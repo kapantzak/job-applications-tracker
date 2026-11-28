@@ -286,3 +286,111 @@ describe('Layout update notice', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Version 10.0.0 is available');
   });
 });
+
+describe('Layout collapsed sidebar (SOW-0062)', () => {
+  const sidebarState = () => document.querySelector('[data-slot="sidebar"]')?.getAttribute('data-state');
+  // Tooltips open on focus as on hover; focus also closes the previous one, which jsdom's (0,0) pointer would not.
+  const tipOn = async (el: HTMLElement) => {
+    act(() => el.focus());
+    return (await screen.findByRole('tooltip')).textContent;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('collapses to icons and back from the footer button, and remembers the choice', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderShell();
+    await screen.findByRole('link', { name: 'Review, 3 pending' });
+    expect(sidebarState()).toBe('expanded');
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(sidebarState()).toBe('collapsed');
+    expect(localStorage.getItem('sidebar')).toBe('collapsed');
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+    expect(document.cookie).not.toContain('sidebar');
+    unmount();
+
+    renderShell();
+    await screen.findByRole('link', { name: 'Review, 3 pending' });
+    expect(sidebarState()).toBe('collapsed');
+    await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    expect(sidebarState()).toBe('expanded');
+    expect(localStorage.getItem('sidebar')).toBe('expanded');
+  });
+
+  it('names every icon in a tooltip while collapsed, keeping the links and buttons as they were', async () => {
+    localStorage.setItem('sidebar', 'collapsed');
+    renderShell();
+    const review = await screen.findByRole('link', { name: 'Review, 3 pending' });
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Back to profiles: Platform roles' })).toBeInTheDocument());
+    expect(await tipOn(screen.getByRole('link', { name: 'Back to profiles: Platform roles' }))).toBe(
+      'Back to profiles: Platform roles',
+    );
+    expect(screen.getByRole('link', { name: 'Back to profiles: Platform roles' })).not.toHaveAttribute('title');
+    expect(await tipOn(screen.getByRole('link', { name: 'Dashboard' }))).toBe('Dashboard');
+    expect(await tipOn(review)).toBe('Review: 3 pending');
+    expect(await tipOn(screen.getByRole('link', { name: 'Settings' }))).toBe('Settings');
+    expect(await tipOn(screen.getByRole('button', { name: 'Help & about' }))).toBe('Help & about');
+    expect(await tipOn(screen.getByRole('button', { name: 'Theme: System' }))).toBe('Theme: System');
+    expect(await tipOn(screen.getByRole('button', { name: 'Expand sidebar' }))).toBe('Expand sidebar');
+  });
+
+  it('shows no tooltip while expanded', async () => {
+    renderShell();
+    const dashboard = await screen.findByRole('link', { name: 'Dashboard' });
+    act(() => dashboard.focus());
+    act(() => screen.getByRole('button', { name: 'Collapse sidebar' }).focus());
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(dashboard).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('opens no tooltips on collapse for items hovered or focused while expanded', async () => {
+    const user = userEvent.setup();
+    renderShell();
+    const dashboard = await screen.findByRole('link', { name: 'Dashboard' });
+    await user.hover(dashboard);
+    await user.unhover(dashboard);
+    act(() => screen.getByRole('link', { name: 'Jobs' }).focus());
+    act(() => screen.getByRole('link', { name: 'Runs' }).focus());
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(sidebarState()).toBe('collapsed');
+    // At most the toggle's own tooltip, under the pointer that just clicked it.
+    const open = screen.queryAllByRole('tooltip').map((t) => t.textContent);
+    expect(open.filter((text) => text !== 'Expand sidebar')).toEqual([]);
+  });
+
+  it('keeps the Review count on its icon while collapsed', async () => {
+    const user = userEvent.setup();
+    renderShell();
+    const review = await screen.findByRole('link', { name: 'Review, 3 pending' });
+    const corner = () => review.querySelector('[data-slot="collapsed-count"]');
+    expect(corner()).toBeNull();
+    expect(screen.getByText('3', { selector: '[data-sidebar="menu-badge"]' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(corner()).toHaveTextContent('3');
+    expect(corner()).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('link', { name: 'Review, 3 pending' })).toBe(review);
+  });
+
+  it('names a waiting update in the Help & about tooltip', async () => {
+    vi.mocked(client.getUpdate).mockResolvedValue({ current: '9.9.9', latest: '10.0.0', available: true });
+    localStorage.setItem('sidebar', 'collapsed');
+    renderShell();
+    const help = await screen.findByRole('button', { name: 'Help & about, update available' });
+    expect(await tipOn(help)).toBe('Help & about: update available');
+  });
+
+  it('stays on screen in a narrow window instead of turning into a slide-out panel', async () => {
+    vi.stubGlobal('innerWidth', 600);
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    renderShell();
+    await screen.findByRole('link', { name: 'Review, 3 pending' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sidebarState()).toBe('expanded');
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+  });
+});
