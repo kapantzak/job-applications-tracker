@@ -18,13 +18,14 @@ import { MergeApplicationsDialog } from '../components/MergeApplicationsDialog.j
 import { PageHeader } from '../components/PageHeader.js';
 import { SyncScopeNote } from '../components/SyncScopeNote.js';
 import { StatusSelect } from '../components/StatusSelect.js';
-import { NoMatches, SortableHead, TableToolbar } from '../components/TableView.js';
+import { ColumnsMenu, DataTable } from '../components/DataTable.js';
+import { NoMatches, TableToolbar } from '../components/TableView.js';
 import { formatTime } from '../format.js';
 import { FIELD_HELP } from '../help-text.js';
+import { type TableColumn, useDataTable } from '../hooks/use-data-table.js';
 import { useListLinkState, useSharedTableView } from '../hooks/use-table-view.js';
 import { useProfileHref, useProfileId } from '../profile-route.js';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import {
@@ -35,7 +36,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // Stored URLs are untrusted; never render javascript: and friends as links.
@@ -136,6 +136,64 @@ export function ApplicationsPage() {
     }
   };
 
+  // Built each render so the cells use the current selection and busy row; the layout depends only on the ids.
+  const columns: TableColumn<ApplicationRow>[] = [
+    { id: 'company', label: 'Company', cellClassName: 'font-medium', cell: (a) => a.company },
+    { id: 'role', label: 'Role', cell: (a) => a.role },
+    {
+      id: 'status',
+      label: 'Status',
+      cell: (a) => (
+        <StatusSelect size="sm" value={a.status} disabled={busyId === a.id} onChange={(next) => changeStatus(a.id, next)} />
+      ),
+    },
+    { id: 'applied', label: 'Applied', cellClassName: 'text-muted-foreground', cell: (a) => formatTime(a.applied_at) },
+    {
+      id: 'actions',
+      label: 'Actions',
+      hideLabel: true,
+      cell: (a) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <Button asChild variant="outline" size="sm">
+            <Link to={href(`/applications/${a.id}`)} state={linkState}>
+              Details
+            </Link>
+          </Button>
+          {isHttp(a.url) && (
+            <Button asChild variant="ghost" size="sm">
+              <a href={a.url} target="_blank" rel="noopener noreferrer">
+                <ExternalLinkIcon />
+                Open posting
+              </a>
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+  // Merging works on ticked rows, so the checkbox stays first and is never hidden (decision 5A).
+  const select: TableColumn<ApplicationRow> = {
+    id: 'select',
+    label: 'Select',
+    hideLabel: true,
+    headClassName: 'w-10',
+    cell: (a) => (
+      <Checkbox
+        aria-label={`Select ${a.company} - ${a.role}`}
+        checked={selected.has(a.id)}
+        onCheckedChange={(on) => toggle(a.id, on === true)}
+      />
+    ),
+  };
+  const table = useDataTable({
+    name: 'applications',
+    view,
+    columns,
+    lead: select,
+    alwaysShown: ['actions'],
+    rowId: (a) => a.id,
+  });
+
   const sync = async () => {
     setSyncing(true);
     setError(null);
@@ -201,7 +259,7 @@ export function ApplicationsPage() {
           </Empty>
         ) : (
           <>
-            <TableToolbar view={view} noun="applications" />
+            <TableToolbar view={view} noun="applications" end={<ColumnsMenu model={table} />} />
             {merged && <SuccessMessage>{merged}</SuccessMessage>}
             {/* Always mounted, so screen readers announce the count as it changes. */}
             <div className={chosen.length > 0 ? 'flex items-center gap-2 text-sm' : 'sr-only'}>
@@ -227,73 +285,7 @@ export function ApplicationsPage() {
             {view.visible.length === 0 ? (
               <NoMatches onClear={view.reset} />
             ) : (
-              <Card className="py-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10 pl-4">
-                        <span className="sr-only">Select</span>
-                      </TableHead>
-                      <SortableHead view={view} id="company">
-                        Company
-                      </SortableHead>
-                      <SortableHead view={view} id="role">
-                        Role
-                      </SortableHead>
-                      <SortableHead view={view} id="status">
-                        Status
-                      </SortableHead>
-                      <SortableHead view={view} id="applied">
-                        Applied
-                      </SortableHead>
-                      <TableHead className="pr-4">
-                        <span className="sr-only">Actions</span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {view.visible.map((a) => (
-                      <TableRow key={a.id}>
-                        <TableCell className="pl-4">
-                          <Checkbox
-                            aria-label={`Select ${a.company} - ${a.role}`}
-                            checked={selected.has(a.id)}
-                            onCheckedChange={(on) => toggle(a.id, on === true)}
-                          />
-                        </TableCell>
-                        <TableCell className="font-medium">{a.company}</TableCell>
-                        <TableCell>{a.role}</TableCell>
-                        <TableCell>
-                          <StatusSelect
-                            size="sm"
-                            value={a.status}
-                            disabled={busyId === a.id}
-                            onChange={(next) => changeStatus(a.id, next)}
-                          />
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{formatTime(a.applied_at)}</TableCell>
-                        <TableCell className="pr-4">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button asChild variant="outline" size="sm">
-                              <Link to={href(`/applications/${a.id}`)} state={linkState}>
-                                Details
-                              </Link>
-                            </Button>
-                            {isHttp(a.url) && (
-                              <Button asChild variant="ghost" size="sm">
-                                <a href={a.url} target="_blank" rel="noopener noreferrer">
-                                  <ExternalLinkIcon />
-                                  Open posting
-                                </a>
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Card>
+              <DataTable model={table} />
             )}
           </>
         )}

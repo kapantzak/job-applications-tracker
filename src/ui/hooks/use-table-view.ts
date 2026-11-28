@@ -23,6 +23,8 @@ export interface TableView<Row> {
   filtered: boolean;
   setQuery: (q: string) => void;
   toggleSort: (id: string) => void;
+  // Back to the server's newest-first order (hiding the sorted column, SOW-0060).
+  clearSort: () => void;
   setFilter: (id: string, value: FilterValue | null) => void;
   // Clears search and filters; the sort stays.
   reset: () => void;
@@ -42,6 +44,7 @@ function useViewOver<Row>(columns: ColumnDef<Row>[], rows: Row[], params: URLSea
     filtered: isFiltered(state),
     setQuery: useCallback((q: string) => update((s) => ({ ...s, q })), [update]),
     toggleSort: useCallback((id: string) => update((s) => ({ ...s, sort: nextSort(s.sort, id) })), [update]),
+    clearSort: useCallback(() => update((s) => (s.sort ? { ...s, sort: null } : s)), [update]),
     setFilter: useCallback(
       (id: string, value: FilterValue | null) =>
         update((s) => {

@@ -22,7 +22,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
-import { TableHead } from '@/components/ui/table';
 
 // The checklist gets its own search box once it is too long to scan.
 const FIND_THRESHOLD = 8;
@@ -60,26 +59,20 @@ function DraftInput({
   );
 }
 
-export function SortableHead<Row>({
-  view,
-  id,
-  className,
-  children,
-}: {
-  view: TableView<Row>;
-  id: string;
-  className?: string;
-  children: ReactNode;
-}) {
+export function ariaSort<Row>(view: TableView<Row>, id: string): 'none' | 'ascending' | 'descending' {
+  const sort = view.state.sort?.id === id ? view.state.sort : null;
+  return !sort ? 'none' : sort.desc ? 'descending' : 'ascending';
+}
+
+// The header button that cycles a column's sort; its cell carries `ariaSort`.
+export function SortButton<Row>({ view, id, children }: { view: TableView<Row>; id: string; children: ReactNode }) {
   const sort = view.state.sort?.id === id ? view.state.sort : null;
   const Icon = !sort ? ChevronsUpDownIcon : sort.desc ? ArrowDownIcon : ArrowUpIcon;
   return (
-    <TableHead className={className} aria-sort={!sort ? 'none' : sort.desc ? 'descending' : 'ascending'}>
-      <Button type="button" variant="ghost" size="sm" className="-ml-2.5 h-8" onClick={() => view.toggleSort(id)}>
-        {children}
-        <Icon aria-hidden="true" className={sort ? undefined : 'text-muted-foreground'} />
-      </Button>
-    </TableHead>
+    <Button type="button" variant="ghost" size="sm" className="-ml-2.5 h-8" onClick={() => view.toggleSort(id)}>
+      {children}
+      <Icon aria-hidden="true" className={sort ? undefined : 'text-muted-foreground'} />
+    </Button>
   );
 }
 
@@ -233,32 +226,46 @@ function ColumnFilter<Row>({ view, column, bound }: { view: TableView<Row>; colu
   );
 }
 
-// `noun` is the plural shown to the user ("jobs"); `note` adds a line such as a load limit.
-export function TableToolbar<Row>({ view, noun, note }: { view: TableView<Row>; noun: string; note?: string }) {
+// `noun` is the plural shown to the user ("jobs"); `note` adds a line such as a load limit; `end` sits at
+// the far right of the row, outside the filter group (the Columns button, SOW-0060).
+export function TableToolbar<Row>({
+  view,
+  noun,
+  note,
+  end,
+}: {
+  view: TableView<Row>;
+  noun: string;
+  note?: string;
+  end?: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-2">
-      <div role="group" aria-label={`Filter ${noun}`} className="flex flex-wrap items-center gap-2">
-        <DraftInput
-          type="search"
-          aria-label={`Search ${noun}`}
-          placeholder="Search…"
-          className="h-8 w-56"
-          value={view.state.q}
-          onValueChange={view.setQuery}
-        />
-        {view.columns
-          .filter((c) => c.filter)
-          .flatMap((c) =>
-            c.filter!.kind === 'date'
-              ? (['from', 'to'] as const).map((bound) => <ColumnFilter key={`${c.id}-${bound}`} view={view} column={c} bound={bound} />)
-              : [<ColumnFilter key={c.id} view={view} column={c} />],
+      <div className="flex items-start gap-2">
+        <div role="group" aria-label={`Filter ${noun}`} className="flex flex-1 flex-wrap items-center gap-2">
+          <DraftInput
+            type="search"
+            aria-label={`Search ${noun}`}
+            placeholder="Search…"
+            className="h-8 w-56"
+            value={view.state.q}
+            onValueChange={view.setQuery}
+          />
+          {view.columns
+            .filter((c) => c.filter)
+            .flatMap((c) =>
+              c.filter!.kind === 'date'
+                ? (['from', 'to'] as const).map((bound) => <ColumnFilter key={`${c.id}-${bound}`} view={view} column={c} bound={bound} />)
+                : [<ColumnFilter key={c.id} view={view} column={c} />],
+            )}
+          {view.filtered && (
+            <Button type="button" variant="ghost" size="sm" className="h-8" onClick={view.reset}>
+              Reset
+              <XIcon aria-hidden="true" />
+            </Button>
           )}
-        {view.filtered && (
-          <Button type="button" variant="ghost" size="sm" className="h-8" onClick={view.reset}>
-            Reset
-            <XIcon aria-hidden="true" />
-          </Button>
-        )}
+        </div>
+        {end}
       </div>
       <p className="text-sm text-muted-foreground">
         Showing {view.visible.length} of {view.rows.length} {noun}

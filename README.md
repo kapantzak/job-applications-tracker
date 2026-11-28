@@ -4,12 +4,12 @@ A local app that finds job postings matching your profile, checks that the links
 
 Website: [jobtrack.kapantzakis.gr](https://jobtrack.kapantzakis.gr/)
 
-https://github.com/user-attachments/assets/0496120f-821b-4844-8421-0ffda21b2a37
+https://github.com/user-attachments/assets/64733ccf-528d-4e9e-991d-6426c536f76c
 
 <details>
 <summary>Video not playing? Open it here</summary>
 
-[![Demo video: from a CV to a job search and Gmail sync](https://raw.githubusercontent.com/kapantzak/job-applications-tracker/main/docs/video/demo-poster.png)](https://github.com/user-attachments/assets/0496120f-821b-4844-8421-0ffda21b2a37)
+[![Demo video: from a CV to a job search and Gmail sync](https://raw.githubusercontent.com/kapantzak/job-applications-tracker/main/docs/video/demo-poster.png)](https://github.com/user-attachments/assets/64733ccf-528d-4e9e-991d-6426c536f76c)
 
 </details>
 
@@ -329,6 +329,7 @@ Commands:
 - Deleting a profile, purging run logs, dismissing a job, cancelling a run, starting a Max-effort search, accepting all new applications, cancelling or discarding a CV analysis and removing a CV ask for confirmation first.
 - A dismissed job is hidden from the Jobs list. Tick "Show dismissed" to see it again, marked Dismissed, and click Restore to bring it back.
 - The Jobs, Applications and Runs tables sort by any column: click a header for ascending, again for descending, and a third time for the default newest-first order. A search box and one filter per column sit above each table: tick values (with counts), type text a column must contain, or pick dates on a calendar: each date has a "from" and a "to" filter, and either can be left open, so "Applied from" alone shows everything from that day until today (Jobs by Found date, Applications by Applied date, Runs by Started or Finished date; both days are included, and rows without a date drop out); the Jobs table also filters by Fit (All match, Some not stated, Has a mismatch, No verdict), by Application (Not tracked, or a status) and by the search that found each job ("Found in"); the Applications table also filters by "Furthest step", the furthest stage an application ever reached (Applied, Screening, Interview, Offer, or Not sent), even if it was later rejected; Application, Found in and Furthest step have no column header, so they filter but do not sort. Reset clears search and filters. The view is kept in the page address, so it survives opening an application or run and coming back; the Applications view is also saved in your browser and shared with the Dashboard. The Runs table loads the newest 200 runs.
+- Choose the columns of the Jobs, Applications and Runs tables with the Columns button at the right of the toolbar: untick a column to hide it, use the arrows to move it, and pin it to the left or right edge so it stays in view while the table scrolls sideways. Actions is always shown, and the Applications selection checkboxes stay first. Hiding the column the table is sorted by goes back to the default order; search and filters still cover hidden columns. The layout is remembered in this browser for every profile (per port, like the theme), and "Reset columns" puts every column back.
 - The run log shows what the agent is doing in plain words (web searches, pages opened, Gmail reads, errors, a finish summary). Tick "Show raw output" to see everything the agent printed, exactly as saved.
 - Desktop browsers only. The interface needs Chrome or Edge 111+, Safari 16.4+, or Firefox 128+.
 

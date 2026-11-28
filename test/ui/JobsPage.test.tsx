@@ -684,3 +684,128 @@ describe('JobsPage sorting, search and filters', () => {
     expect(screen.getByTestId('search')).toHaveTextContent('?sort=-company');
   });
 });
+
+describe('JobsPage columns (SOW-0060)', () => {
+  const jobs = [
+    job({ id: 'j2', company: 'Globex', title: 'Data Engineer', location: 'Berlin' }),
+    job({ id: 'j1', company: 'Acme', title: 'Platform Engineer', location: 'Remote' }),
+  ];
+  const headers = () =>
+    within(screen.getByRole('table'))
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent);
+  const firstRowCells = () =>
+    within(within(screen.getByRole('table')).getAllByRole('row')[1]!)
+      .getAllByRole('cell')
+      .map((c) => c.textContent);
+  const openColumns = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    return within(await screen.findByRole('dialog', { name: 'Columns' }));
+  };
+
+  beforeEach(() => {
+    vi.mocked(client.listJobs).mockResolvedValue(jobs);
+  });
+
+  it('lists every table column, keeps Actions shown, and hides a column with its cells', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    expect(headers()).toEqual(['Company', 'Title', 'Location', 'Source', 'Fit', 'Status', 'Found', 'Actions']);
+    const menu = await openColumns(user);
+    expect(menu.getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))).toEqual([
+      'Show Company',
+      'Show Title',
+      'Show Location',
+      'Show Source',
+      'Show Fit',
+      'Show Status',
+      'Show Found',
+      'Show Actions',
+    ]);
+    expect(menu.getByRole('checkbox', { name: 'Show Actions' })).toBeDisabled();
+    expect(menu.getByRole('button', { name: 'Reset columns' })).toBeDisabled();
+
+    await user.click(menu.getByRole('checkbox', { name: 'Show Location' }));
+    expect(headers()).toEqual(['Company', 'Title', 'Source', 'Fit', 'Status', 'Found', 'Actions']);
+    expect(firstRowCells()).not.toContain('Berlin');
+    expect(JSON.parse(localStorage.getItem('table-columns:jobs')!).hidden).toEqual(['location']);
+  });
+
+  it('keeps the last visible data column from being hidden', async () => {
+    localStorage.setItem(
+      'table-columns:jobs',
+      JSON.stringify({ hidden: ['title', 'location', 'source', 'fit', 'status', 'found'] }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    expect(headers()).toEqual(['Company', 'Actions']);
+    const menu = await openColumns(user);
+    expect(menu.getByRole('checkbox', { name: 'Show Company' })).toBeDisabled();
+    await user.click(menu.getByRole('checkbox', { name: 'Show Title' }));
+    expect(menu.getByRole('checkbox', { name: 'Show Company' })).toBeEnabled();
+  });
+
+  it('moves a column and its cells, and saves the order', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    expect(menu.getByRole('button', { name: 'Move Company up' })).toBeDisabled();
+    await user.click(menu.getByRole('button', { name: 'Move Title up' }));
+    expect(headers().slice(0, 3)).toEqual(['Title', 'Company', 'Location']);
+    expect(firstRowCells().slice(0, 2)).toEqual(['Data Engineer', 'Globex']);
+    expect(JSON.parse(localStorage.getItem('table-columns:jobs')!).order.slice(0, 2)).toEqual(['title', 'company']);
+  });
+
+  it('pins columns to the left and right edges as sticky cells', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    await user.click(menu.getByRole('button', { name: 'Pin Found to the left' }));
+    await user.click(menu.getByRole('button', { name: 'Pin Company to the right' }));
+    expect(menu.getByRole('button', { name: 'Pin Found to the left' })).toHaveAttribute('aria-pressed', 'true');
+    expect(headers()).toEqual(['Found', 'Title', 'Location', 'Source', 'Fit', 'Status', 'Actions', 'Company']);
+    const found = screen.getByRole('columnheader', { name: /^Found/ });
+    expect(found).toHaveClass('sticky');
+    expect(screen.getByRole('columnheader', { name: /^Title/ })).not.toHaveClass('sticky');
+    const cells = within(within(screen.getByRole('table')).getAllByRole('row')[1]!).getAllByRole('cell');
+    expect(cells[0]).toHaveClass('sticky');
+    expect(cells.at(-1)).toHaveClass('sticky');
+    expect(cells.at(-1)).toHaveTextContent('Globex');
+    // The popover lists columns in display order, and moves stay inside the pinned edge.
+    expect(menu.getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))[0]).toBe('Show Found');
+    expect(menu.getByRole('button', { name: 'Move Found down' })).toBeDisabled();
+
+    await user.click(menu.getByRole('button', { name: 'Pin Found to the left' }));
+    expect(headers().at(-2)).toBe('Actions');
+    expect(screen.getByRole('columnheader', { name: /^Found/ })).not.toHaveClass('sticky');
+  });
+
+  it('loads a saved layout and resets it to the default', async () => {
+    localStorage.setItem('table-columns:jobs', JSON.stringify({ order: ['status', 'company'], hidden: ['fit', 'unknown'] }));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    expect(headers()).toEqual(['Status', 'Company', 'Title', 'Location', 'Source', 'Found', 'Actions']);
+    const menu = await openColumns(user);
+    await user.click(menu.getByRole('button', { name: 'Reset columns' }));
+    expect(headers()).toEqual(['Company', 'Title', 'Location', 'Source', 'Fit', 'Status', 'Found', 'Actions']);
+    expect(localStorage.getItem('table-columns:jobs')).toBeNull();
+  });
+
+  it('clears the sort when the sorted column is hidden, and still searches hidden columns', async () => {
+    const user = userEvent.setup();
+    renderPage('?sort=location&q=Berlin');
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    await user.click(menu.getByRole('checkbox', { name: 'Show Title' }));
+    expect(screen.getByTestId('search')).toHaveTextContent('?sort=location&q=Berlin');
+    await user.click(menu.getByRole('checkbox', { name: 'Show Location' }));
+    await vi.waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^\?q=Berlin$/));
+    expect(screen.getByText('Globex')).toBeInTheDocument();
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument();
+  });
+});
