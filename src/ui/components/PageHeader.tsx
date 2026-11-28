@@ -9,8 +9,11 @@ interface PageHeaderProps {
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      {/* flex-1 (basis 0): the subtitle wraps beside the actions instead of pushing them to a line of
+          their own; below 16rem of title the actions wrap under it (SOW-0064). */}
+      <div className="min-w-64 flex-1 space-y-1">
+        {/* A title from user data can hold a word wider than its 16rem floor; break it rather than overflow. */}
+        <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h1>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
       {/* Right-aligned as a block (ml-auto, also when it wraps under a long description) and inside
