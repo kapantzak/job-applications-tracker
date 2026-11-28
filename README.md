@@ -4,12 +4,12 @@ A local app that finds job postings matching your profile, checks that the links
 
 Website: [jobtrack.kapantzakis.gr](https://jobtrack.kapantzakis.gr/)
 
-https://github.com/user-attachments/assets/ac72ca60-b6aa-4447-8470-124bd7ababb6
+https://github.com/user-attachments/assets/d9bdeef2-82ee-4013-a54b-2183b9b86292
 
 <details>
 <summary>Video not playing? Open it here</summary>
 
-[![Demo video: from a CV to a job search and Gmail sync](https://raw.githubusercontent.com/kapantzak/job-applications-tracker/main/docs/video/demo-poster.png)](https://github.com/user-attachments/assets/ac72ca60-b6aa-4447-8470-124bd7ababb6)
+[![Demo video: from a CV to a job search and Gmail sync](https://raw.githubusercontent.com/kapantzak/job-applications-tracker/main/docs/video/demo-poster.png)](https://github.com/user-attachments/assets/d9bdeef2-82ee-4013-a54b-2183b9b86292)
 
 </details>
 

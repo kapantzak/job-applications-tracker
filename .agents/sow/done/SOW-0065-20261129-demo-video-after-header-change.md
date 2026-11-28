@@ -2,11 +2,11 @@
 
 ## Status
 
-Status: open
+Status: completed
 
 `completed` is the successful terminal status. `done` is a directory name, not a status value. Do not use `Status: done` or `Status: complete`.
 
-Sub-state: waiting for the next change that touches the video's screens (user decision 3B in SOW-0064).
+Sub-state: delivered; committed with the README links.
 
 ## Requirements
 
@@ -112,72 +112,80 @@ See Implementation plan.
 ### 2026-11-29
 
 - Created from SOW-0064.
+- SOW-0066 (`c30acd4`) also changed a screen in the path (the Applications table card fills the page); this recording covers both. The user chose to record now rather than wait for further changes ("Do you need to record a new demo video?", answer A).
+- `npm run demo:video`: 89.9 s, same storyboard; contact sheet of frames every 6 s and the poster checked: Applications and Dashboard headers with their buttons beside the title, the Applications table card filling the page, invented data only (placeholder CV, `example.com` senders, made-up companies), no Settings → Agent or Data screen, no paths.
+- The user uploaded it in a posted GitHub comment; the attachment URL was read from the comment through the GitHub API and fetched anonymously: HTTP 200, `video/mp4`, 2131935 bytes, SHA-256 identical to `docs/video/demo.mp4`. (The comment's reported creation date was 10 days earlier than the recording; the matching hash shows it holds the new file.) Both README attachment links replaced.
 
 ## Validation
 
 Acceptance criteria evidence:
 
-- Not started.
+- Video and poster re-recorded and checked (Execution Log); upload verified by anonymous fetch and SHA-256; README lines 7 and 12 point to the new attachment, the old link no longer appears.
 
 Tests or equivalent validation:
 
-- Not started.
+- No code changed; `git diff` limited to `docs/video/`, `README.md` and this SOW. The last full suite run on this code (SOW-0066): `Tests  1604 passed (1604)`.
 
 Real-use evidence:
 
-- Not started.
+- The recording itself drives the built app end to end (CV upload, profile, job search, Jobs, Mark applied, Gmail sync, Review, Dashboard).
 
 Reviewer findings:
 
-- Not started.
+- No independent code review: media-only change with no code; the frames were checked against the screens changed by SOW-0064 and SOW-0066.
 
 Same-failure scan:
 
-- Not started.
+- `grep user-attachments README.md`: both links point to the new upload.
 
 Sensitive data gate:
 
-- Not started.
+- Frames and poster show demo data only; the attachment URL is public by design.
 
 Artifact maintenance gate:
 
-- Not started.
+- AGENTS.md: unaffected (procedure unchanged).
+- Runtime project skills: unaffected.
+- Specs: unaffected (no behaviour change).
+- End-user/operator docs: `docs/video/demo.mp4`, `demo-poster.png`, README links.
+- End-user/operator skills: none exist.
+- SOW lifecycle: `Status: completed`, moved to `done/` with the media; closes SOW-0064's and SOW-0066's video follow-up.
 
 Specs update:
 
-- Not started.
+- None needed (no behaviour change).
 
 Project skills update:
 
-- Not started.
+- None needed.
 
 End-user/operator docs update:
 
-- Not started.
+- Video, poster, README links.
 
 End-user/operator skills update:
 
-- Not started.
+- None exist.
 
 Lessons:
 
-- Not started.
+- Verify an uploaded attachment by hash, not by the comment's metadata: here the comment's date was misleading while the bytes matched.
 
 Follow-up mapping:
 
-- Not started.
+- None open.
 
 ## Outcome
 
-Pending.
+The README demo video shows the current UI, including the page header and table card changes of SOW-0064 and SOW-0066.
 
 ## Lessons Extracted
 
-Pending.
+See Validation, Lessons.
 
 ## Followup
 
-None yet.
+None.
 
 ## Regression Log
 
