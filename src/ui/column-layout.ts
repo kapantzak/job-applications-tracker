@@ -61,34 +61,29 @@ export const serializeLayout = (layout: ColumnLayout): string => JSON.stringify(
 export const pinSide = (layout: ColumnLayout, id: string): PinSide | null =>
   layout.start.includes(id) ? 'start' : layout.end.includes(id) ? 'end' : null;
 
+const unpinned = (layout: ColumnLayout) => layout.order.filter((c) => !layout.start.includes(c) && !layout.end.includes(c));
+
 // Display order: start-pinned, unpinned, end-pinned (the order TanStack Table renders).
-export function displayOrder(layout: ColumnLayout): string[] {
-  const unpinned = layout.order.filter((id) => !layout.start.includes(id) && !layout.end.includes(id));
-  return [...layout.start, ...unpinned, ...layout.end];
-}
+export const displayOrder = (layout: ColumnLayout): string[] => [...layout.start, ...unpinned(layout), ...layout.end];
 
-// The columns a move can swap with: the same pinned list, or the unpinned columns.
-function region(layout: ColumnLayout, id: string): string[] {
-  const side = pinSide(layout, id);
-  if (side) return layout[side];
-  return layout.order.filter((c) => !layout.start.includes(c) && !layout.end.includes(c));
-}
+export type Region = PinSide | 'none';
 
-// Moves stay inside the column's region; pinning, not moving, crosses into another one.
-export function canMove(layout: ColumnLayout, id: string, delta: -1 | 1): boolean {
-  const list = region(layout, id);
-  const i = list.indexOf(id);
-  return i !== -1 && i + delta >= 0 && i + delta < list.length;
-}
+export const regionOf = (layout: ColumnLayout, id: string): Region => pinSide(layout, id) ?? 'none';
 
-export function moveColumn(layout: ColumnLayout, id: string, delta: -1 | 1): ColumnLayout {
-  if (!canMove(layout, id, delta)) return layout;
-  const list = region(layout, id);
-  const other = list[list.indexOf(id) + delta]!;
-  const swap = (ids: string[]) => ids.map((c) => (c === id ? other : c === other ? id : c));
-  const side = pinSide(layout, id);
-  if (side) return { ...layout, [side]: swap(layout[side]) };
-  return { ...layout, order: swap(layout.order) };
+// Drops stay inside the column's region; pinning, not moving, crosses into another one (SOW-0061, decision 4A).
+// Unpinned columns trade the slots they hold in `order`, so a pinned column keeps its place for unpinning.
+export function moveColumnTo(layout: ColumnLayout, id: string, overId: string): ColumnLayout {
+  const region = regionOf(layout, id);
+  if (id === overId || regionOf(layout, overId) !== region) return layout;
+  const list = region === 'none' ? unpinned(layout) : layout[region];
+  const from = list.indexOf(id);
+  const to = list.indexOf(overId);
+  if (from === -1 || to === -1) return layout;
+  const moved = [...list];
+  moved.splice(to, 0, ...moved.splice(from, 1));
+  if (region !== 'none') return { ...layout, [region]: moved };
+  let next = 0;
+  return { ...layout, order: layout.order.map((c) => (list.includes(c) ? moved[next++]! : c)) };
 }
 
 // A newly pinned column sits next to the unpinned ones; unpinning returns it to its place in `order`.

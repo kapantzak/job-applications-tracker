@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   canHide,
-  canMove,
   defaultLayout,
   displayOrder,
   isDefaultLayout,
   type LayoutSpec,
-  moveColumn,
+  moveColumnTo,
   parseLayout,
   pinColumn,
   readStoredLayout,
+  regionOf,
   setColumnHidden,
   storeLayout,
 } from '../../src/ui/column-layout.js';
@@ -48,18 +48,28 @@ describe('layout changes', () => {
     expect(displayOrder(layout)).toEqual(['location', 'title', 'actions', 'company']);
   });
 
-  it('moves an unpinned column past pinned ones to the next unpinned one', () => {
+  it('moves an unpinned column to another unpinned one, keeping the slots of pinned columns', () => {
     const layout = { ...defaultLayout(SPEC), start: ['title'] };
-    expect(moveColumn(layout, 'location', -1).order).toEqual(['location', 'title', 'company', 'actions']);
-    expect(displayOrder(moveColumn(layout, 'location', -1))).toEqual(['title', 'location', 'company', 'actions']);
+    const moved = moveColumnTo(layout, 'actions', 'company');
+    expect(moved.order).toEqual(['actions', 'title', 'company', 'location']);
+    expect(displayOrder(moved)).toEqual(['title', 'actions', 'company', 'location']);
+    expect(displayOrder(moveColumnTo(layout, 'company', 'actions'))).toEqual(['title', 'location', 'actions', 'company']);
+    // Unpinning returns the column to the slot it kept.
+    expect(displayOrder(pinColumn(moved, 'title', null))).toEqual(['actions', 'title', 'company', 'location']);
   });
 
   it('moves inside a pinned list and never across into another region', () => {
-    const layout = { ...defaultLayout(SPEC), start: ['title', 'location'] };
-    expect(moveColumn(layout, 'location', -1).start).toEqual(['location', 'title']);
-    expect(canMove(layout, 'location', 1)).toBe(false);
-    expect(canMove(layout, 'company', -1)).toBe(false);
-    expect(moveColumn(layout, 'company', -1)).toBe(layout);
+    const layout = { ...defaultLayout(SPEC), start: ['title', 'location'], end: ['actions'] };
+    expect(moveColumnTo(layout, 'location', 'title').start).toEqual(['location', 'title']);
+    expect(moveColumnTo(layout, 'title', 'company')).toBe(layout);
+    expect(moveColumnTo(layout, 'company', 'actions')).toBe(layout);
+    expect(moveColumnTo(layout, 'company', 'company')).toBe(layout);
+    expect(moveColumnTo(layout, 'company', 'gone')).toBe(layout);
+  });
+
+  it('names the region a column is in', () => {
+    const layout = { ...defaultLayout(SPEC), start: ['title'], end: ['actions'] };
+    expect(['title', 'company', 'actions'].map((id) => regionOf(layout, id))).toEqual(['start', 'none', 'end']);
   });
 
   it('pins next to the unpinned columns and unpins back to the column order', () => {
@@ -85,7 +95,7 @@ describe('layout changes', () => {
 
   it('treats only the untouched layout as the default', () => {
     expect(isDefaultLayout(defaultLayout(SPEC), SPEC)).toBe(true);
-    expect(isDefaultLayout(moveColumn(defaultLayout(SPEC), 'title', -1), SPEC)).toBe(false);
+    expect(isDefaultLayout(moveColumnTo(defaultLayout(SPEC), 'title', 'company'), SPEC)).toBe(false);
     expect(isDefaultLayout(pinColumn(defaultLayout(SPEC), 'title', 'start'), SPEC)).toBe(false);
   });
 });

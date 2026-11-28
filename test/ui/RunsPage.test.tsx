@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsPage } from '../../src/ui/pages/RunsPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
+import { dragColumn, stubColumnRowRects } from './columns-drag.js';
 import type { Run } from '../../src/server/domain/types.js';
 
 vi.mock('../../src/ui/api/client.js', async (importOriginal) => ({
@@ -354,7 +355,25 @@ describe('RunsPage sorting and filters', () => {
 });
 
 describe('RunsPage columns (SOW-0060)', () => {
-  it('hides and moves columns, keeping the Cancel action', async () => {
+  stubColumnRowRects();
+
+  it('heads the list "Pinned left" when every column is pinned to the left', async () => {
+    localStorage.setItem(
+      'table-columns:runs',
+      JSON.stringify({ start: ['kind', 'status', 'started', 'finished', 'result', 'actions'] }),
+    );
+    vi.mocked(client.listRuns).mockResolvedValue([makeRun('run-a', 'succeeded', 'sync_mail')]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Showing 1 of 1 runs');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Columns' }));
+    expect(within(menu.getByRole('list', { name: 'Pinned left' })).getAllByRole('checkbox')).toHaveLength(6);
+    expect(menu.getByText('Pinned left')).toBeInTheDocument();
+    expect(menu.queryByRole('list', { name: 'Columns' })).not.toBeInTheDocument();
+  });
+
+  it('hides and drags columns, keeping the Cancel action', async () => {
     vi.mocked(client.listRuns).mockResolvedValue([{ ...makeRun('run-c', 'running', 'sync_mail'), started_at: '2026-11-06T10:00:00' }]);
     const user = userEvent.setup();
     renderPage();
@@ -367,7 +386,7 @@ describe('RunsPage columns (SOW-0060)', () => {
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     const menu = within(await screen.findByRole('dialog', { name: 'Columns' }));
     await user.click(menu.getByRole('checkbox', { name: 'Show Finished' }));
-    await user.click(menu.getByRole('button', { name: 'Move Actions up' }));
+    await dragColumn(user, menu, 'Actions', -2);
     expect(headers()).toEqual(['Kind', 'Status', 'Started', 'Actions', 'Result']);
     const row = within(screen.getByRole('table')).getAllByRole('row')[1]!;
     expect(within(within(row).getAllByRole('cell')[3]!).getByRole('button', { name: /Cancel run/ })).toBeInTheDocument();

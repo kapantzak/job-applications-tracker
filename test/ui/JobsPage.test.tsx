@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import { formatTime } from '../../src/ui/format.js';
 import { JobsPage } from '../../src/ui/pages/JobsPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
+import { dragColumn, stubColumnRowRects } from './columns-drag.js';
 import { DEFAULT_SETTINGS } from '../../src/server/db/settings-repo.js';
 import type { JobListItem, Run } from '../../src/server/domain/types.js';
 
@@ -686,6 +687,7 @@ describe('JobsPage sorting, search and filters', () => {
 });
 
 describe('JobsPage columns (SOW-0060)', () => {
+  stubColumnRowRects();
   const jobs = [
     job({ id: 'j2', company: 'Globex', title: 'Data Engineer', location: 'Berlin' }),
     job({ id: 'j1', company: 'Acme', title: 'Platform Engineer', location: 'Remote' }),
@@ -747,16 +749,98 @@ describe('JobsPage columns (SOW-0060)', () => {
     expect(menu.getByRole('checkbox', { name: 'Show Company' })).toBeEnabled();
   });
 
-  it('moves a column and its cells, and saves the order', async () => {
+  it('drags a column and its cells into place, and saves the order', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Globex');
     const menu = await openColumns(user);
-    expect(menu.getByRole('button', { name: 'Move Company up' })).toBeDisabled();
-    await user.click(menu.getByRole('button', { name: 'Move Title up' }));
-    expect(headers().slice(0, 3)).toEqual(['Title', 'Company', 'Location']);
-    expect(firstRowCells().slice(0, 2)).toEqual(['Data Engineer', 'Globex']);
-    expect(JSON.parse(localStorage.getItem('table-columns:jobs')!).order.slice(0, 2)).toEqual(['title', 'company']);
+    expect(menu.queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+    await dragColumn(user, menu, 'Location', -2);
+    expect(headers().slice(0, 3)).toEqual(['Location', 'Company', 'Title']);
+    expect(firstRowCells().slice(0, 2)).toEqual(['Berlin', 'Globex']);
+    expect(JSON.parse(localStorage.getItem('table-columns:jobs')!).order.slice(0, 3)).toEqual(['location', 'company', 'title']);
+    expect(menu.getByRole('button', { name: 'Reorder Location' })).toHaveFocus();
+  });
+
+  it('cancels a keyboard drag with Escape and keeps the popover open', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    menu.getByRole('button', { name: 'Reorder Company' }).focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Columns' })).toBeInTheDocument();
+    expect(headers()[0]).toBe('Company');
+    expect(localStorage.getItem('table-columns:jobs')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument();
+  });
+
+  it('cancels a keyboard drag when the popover closes, so later keys reach the page', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    menu.getByRole('button', { name: 'Reorder Company' }).focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{ArrowDown}');
+    await user.click(screen.getByRole('heading', { name: 'Jobs' }));
+    expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument();
+    const search = screen.getByPlaceholderText('Search…');
+    await user.click(search);
+    await user.keyboard(' ');
+    expect(search).toHaveValue(' ');
+    expect(headers()[0]).toBe('Company');
+    expect(localStorage.getItem('table-columns:jobs')).toBeNull();
+    // The next popover starts with no drag in progress: Escape closes it.
+    await openColumns(user);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument();
+  });
+
+  it('opens no tooltip after a pin by mouse, and keeps focus after a pin by keyboard', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    await user.click(menu.getByRole('button', { name: 'Pin Title to the left' }));
+    expect(menu.getByRole('button', { name: 'Pin Title to the left' })).toHaveAttribute('aria-pressed', 'true');
+    expect(menu.getByRole('button', { name: 'Pin Title to the left' })).not.toHaveFocus();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    menu.getByRole('button', { name: 'Pin Location to the right' }).focus();
+    await user.keyboard('{Enter}');
+    expect(menu.getByRole('button', { name: 'Pin Location to the right' })).toHaveFocus();
+  });
+
+  it('explains a pin arrow in a tooltip on hover', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    await user.hover(menu.getByRole('button', { name: 'Pin Title to the right' }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Pin to the right: keeps this column at the right edge while the table scrolls sideways.',
+    );
+  });
+
+  it('says what each pin arrow does now, pinned or not', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    const tip = (text: string) => waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text));
+    menu.getByRole('button', { name: 'Pin Title to the right' }).focus();
+    await tip('Pin to the right: keeps this column at the right edge while the table scrolls sideways.');
+    menu.getByRole('button', { name: 'Pin Title to the left' }).focus();
+    await tip('Pin to the left: keeps this column at the left edge while the table scrolls sideways.');
+    await user.keyboard('{Enter}');
+    expect(menu.getByRole('button', { name: 'Pin Title to the left' })).toHaveFocus();
+    await tip('Unpin: this column scrolls with the others again.');
+    menu.getByRole('button', { name: 'Pin Title to the right' }).focus();
+    await tip('Pin to the right: keeps this column at the right edge while the table scrolls sideways.');
   });
 
   it('pins columns to the left and right edges as sticky cells', async () => {
@@ -775,12 +859,29 @@ describe('JobsPage columns (SOW-0060)', () => {
     expect(cells[0]).toHaveClass('sticky');
     expect(cells.at(-1)).toHaveClass('sticky');
     expect(cells.at(-1)).toHaveTextContent('Globex');
-    // The popover lists columns in display order, and moves stay inside the pinned edge.
+    // The popover lists columns in display order, grouped by edge, and a drag stays inside its group.
     expect(menu.getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))[0]).toBe('Show Found');
-    expect(menu.getByRole('button', { name: 'Move Found down' })).toBeDisabled();
+    const group = (name: string) =>
+      within(menu.getByRole('list', { name }))
+        .getAllByRole('checkbox')
+        .map((c) => c.getAttribute('aria-label'));
+    expect(group('Pinned left')).toEqual(['Show Found']);
+    expect(group('Not pinned')).toHaveLength(6);
+    expect(group('Pinned right')).toEqual(['Show Company']);
+    expect(menu.getByText('Pinned left')).toBeVisible();
+    // While lifted, the row does not move into the unpinned group below it.
+    const handle = menu.getByRole('button', { name: 'Reorder Found' });
+    handle.focus();
+    await user.keyboard(' ');
+    await user.keyboard('{ArrowDown}');
+    expect(menu.getByRole('status')).toHaveTextContent('Found is at position 1 of 1.');
+    await user.keyboard(' ');
+    await dragColumn(user, menu, 'Actions', 1);
+    expect(headers()).toEqual(['Found', 'Title', 'Location', 'Source', 'Fit', 'Status', 'Actions', 'Company']);
 
     await user.click(menu.getByRole('button', { name: 'Pin Found to the left' }));
     expect(headers().at(-2)).toBe('Actions');
+    expect(menu.queryByRole('list', { name: 'Pinned left' })).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^Found/ })).not.toHaveClass('sticky');
   });
 

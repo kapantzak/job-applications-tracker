@@ -15,7 +15,7 @@ import {
   canHide,
   type ColumnLayout,
   type LayoutSpec,
-  moveColumn,
+  moveColumnTo,
   type PinSide,
   pinColumn,
   readStoredLayout,
@@ -66,7 +66,7 @@ export interface DataTableModel<Row extends RowData> {
   spec: LayoutSpec;
   layout: ColumnLayout;
   setHidden: (id: string, hidden: boolean) => void;
-  move: (id: string, delta: -1 | 1) => void;
+  move: (id: string, overId: string) => void;
   pin: (id: string, side: PinSide | null) => void;
   resetLayout: () => void;
   // Rendered widths of pinned columns, which TanStack sums into sticky offsets (decision 11A).
@@ -110,7 +110,7 @@ export function useDataTable<Row extends RowData>({ name, view, columns, lead, a
     },
     [update, layout, spec, viewState.sort, clearSort],
   );
-  const move = useCallback((id: string, delta: -1 | 1) => update((l) => moveColumn(l, id, delta)), [update]);
+  const move = useCallback((id: string, overId: string) => update((l) => moveColumnTo(l, id, overId)), [update]);
   const pin = useCallback((id: string, side: PinSide | null) => update((l) => pinColumn(l, id, side)), [update]);
   const resetLayout = useCallback(() => update(() => ({ order: [...spec.ids], hidden: [], start: [], end: [] })), [update, spec]);
   const setWidths = useCallback(

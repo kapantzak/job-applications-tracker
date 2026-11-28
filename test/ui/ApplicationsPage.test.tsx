@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationsPage } from '../../src/ui/pages/ApplicationsPage.js';
 import * as client from '../../src/ui/api/client.js';
 import { InProfile } from './profile-shell.js';
+import { dragColumn, stubColumnRowRects } from './columns-drag.js';
 import { useListReturnHref, useListReturnState } from '../../src/ui/hooks/use-table-view.js';
 import { ONE_TIME_VIEW } from '../../src/ui/view-storage.js';
 
@@ -632,6 +633,7 @@ describe('ApplicationsPage Furthest step (SOW-0057)', () => {
 
 
 describe('ApplicationsPage columns (SOW-0060)', () => {
+  stubColumnRowRects();
   const apps = [
     { ...app, id: 'a2', company: 'Globex', role: 'Data Engineer', status: 'interview', url: null, applied_at: '2026-11-02T10:00:00' },
     { ...app, id: 'a1', company: 'Acme', role: 'Platform Engineer', status: 'applied', url: null, applied_at: '2026-11-01T10:00:00' },
@@ -686,21 +688,20 @@ describe('ApplicationsPage columns (SOW-0060)', () => {
     expect(box).toHaveFocus();
   });
 
-  it('keeps keyboard focus in the Columns popover while moving and pinning', async () => {
+  it('keeps keyboard focus in the Columns popover while dragging and pinning', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Globex');
     const menu = await openColumns(user);
-    await user.click(menu.getByRole('button', { name: 'Move Company down' }));
-    expect(menu.getByRole('button', { name: 'Move Company down' })).toHaveFocus();
+    await dragColumn(user, menu, 'Company', 2);
+    expect(menu.getByRole('button', { name: 'Reorder Company' })).toHaveFocus();
+    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Company', 'Applied', 'Actions']);
+    // Past the last row of its group the column stays where it is.
+    await dragColumn(user, menu, 'Company', 5);
+    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Applied', 'Actions', 'Company']);
+    expect(menu.getByRole('button', { name: 'Reorder Company' })).toHaveFocus();
+    menu.getByRole('button', { name: 'Pin Company to the left' }).focus();
     await user.keyboard('{Enter}');
-    await user.keyboard('{Enter}');
-    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Applied', 'Company', 'Actions']);
-    // At the end of its region the pressed arrow turns off, so focus moves to the other one.
-    await user.keyboard('{Enter}');
-    expect(menu.getByRole('button', { name: 'Move Company down' })).toBeDisabled();
-    expect(menu.getByRole('button', { name: 'Move Company up' })).toHaveFocus();
-    await user.click(menu.getByRole('button', { name: 'Pin Company to the left' }));
     expect(menu.getByRole('button', { name: 'Pin Company to the left' })).toHaveFocus();
   });
 
