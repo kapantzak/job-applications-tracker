@@ -98,19 +98,20 @@ export function DataTable<Row extends RowData>({ model, label }: { model: DataTa
 
   const edge = (i: number, count: number) => cn(i === 0 && 'pl-4', i === count - 1 && 'pr-4');
   // Fills the height left on the page, at least 20rem, below which the page scrolls (decisions 4A, 5A). The card
-  // stays as short as its rows; when they do not fit, only they scroll, under the sticky header row. Clipped
-  // to the card's rounded corners, which opaque pinned cells would otherwise paint over.
+  // fills it too, so every table page ends at the same edge whatever its row count (SOW-0066, decision 13A);
+  // rows that do not fit scroll, under the sticky header row. The card clips to its rounded corners, which
+  // opaque pinned cells would otherwise paint over.
   return (
     <div className="flex min-h-80 flex-1 flex-col">
       {/* The focus ring goes on the card: inside the scroll box the sticky header would cover it. */}
-      <Card className="max-h-full min-h-0 gap-0 overflow-hidden py-0 has-[[data-slot=table-container]:focus-visible]:border-ring has-[[data-slot=table-container]:focus-visible]:ring-[3px] has-[[data-slot=table-container]:focus-visible]:ring-ring/50">
+      <Card className="min-h-0 flex-1 gap-0 overflow-hidden py-0 has-[[data-slot=table-container]:focus-visible]:border-ring has-[[data-slot=table-container]:focus-visible]:ring-[3px] has-[[data-slot=table-container]:focus-visible]:ring-ring/50">
         <Table
           containerProps={{
             role: 'region',
             'aria-label': label,
             tabIndex: 0,
             // scroll-pt-10: a control focused above the visible rows scrolls in below the sticky header, not under it.
-          className: 'min-h-0 flex-1 scroll-pt-10 overflow-auto outline-none',
+            className: 'min-h-0 flex-1 scroll-pt-10 overflow-auto outline-none',
           }}
         >
           {/* The header cells draw the line themselves (headClass); the row's own border would double it. */}

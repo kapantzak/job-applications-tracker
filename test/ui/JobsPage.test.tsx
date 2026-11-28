@@ -751,6 +751,11 @@ describe('JobsPage columns (SOW-0060)', () => {
     const region = screen.getByRole('region', { name: 'Jobs table' });
     expect(region).toHaveAttribute('tabindex', '0');
     expect(region).toHaveClass('overflow-auto');
+    // The card fills the page's remaining height whatever the row count (SOW-0066).
+    const card = region.closest('[data-slot="card"]')!;
+    expect(card).toHaveClass('flex-1', 'min-h-0');
+    expect(card.parentElement).toHaveClass('flex-1', 'min-h-80');
+    expect(region).toHaveClass('flex-1', 'min-h-0');
     expect(within(region).getByRole('table')).toBeInTheDocument();
     for (const head of within(region).getAllByRole('columnheader')) expect(head).toHaveClass('sticky', 'top-0');
     // The page fills the page area, so the toolbar and header stay while the rows scroll (SOW-0063).
