@@ -129,6 +129,29 @@ describe('RunsPage cancel', () => {
     expect(within(rowOf('run-1')).queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
   });
 
+  it('keeps showing Cancelling… while a refreshed list still has the run running', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      vi.mocked(client.cancelRun).mockResolvedValue(running);
+      renderPage();
+      await screen.findByText('2 new');
+      // A fresh array per poll, as the real client returns, so the page re-renders each time.
+      vi.mocked(client.listRuns).mockImplementation(async () => [{ ...running }, { ...queued }, { ...done }]);
+      await user.click(within(rowOf('run-1')).getByRole('button', { name: 'Cancel run' }));
+      const dialog = await screen.findByRole('alertdialog', { name: 'Cancel this run?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel run' }));
+      expect(await within(rowOf('run-1')).findByRole('button', { name: 'Cancelling…' })).toBeDisabled();
+      const calls = vi.mocked(client.listRuns).mock.calls.length;
+      await act(async () => vi.advanceTimersByTime(1000));
+      await vi.waitFor(() => expect(vi.mocked(client.listRuns).mock.calls.length).toBeGreaterThan(calls));
+      expect(within(rowOf('run-1')).getByRole('button', { name: 'Cancelling…' })).toBeDisabled();
+      expect(within(rowOf('run-1')).queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('polls a cancelled running run until it has ended, then stops polling', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -327,5 +350,27 @@ describe('RunsPage sorting and filters', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('RunsPage columns (SOW-0060)', () => {
+  it('hides and moves columns, keeping the Cancel action', async () => {
+    vi.mocked(client.listRuns).mockResolvedValue([{ ...makeRun('run-c', 'running', 'sync_mail'), started_at: '2026-11-06T10:00:00' }]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Showing 1 of 1 runs');
+    const headers = () =>
+      within(screen.getByRole('table'))
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent);
+    expect(headers()).toEqual(['Kind', 'Status', 'Started', 'Finished', 'Result', 'Actions']);
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Columns' }));
+    await user.click(menu.getByRole('checkbox', { name: 'Show Finished' }));
+    await user.click(menu.getByRole('button', { name: 'Move Actions up' }));
+    expect(headers()).toEqual(['Kind', 'Status', 'Started', 'Actions', 'Result']);
+    const row = within(screen.getByRole('table')).getAllByRole('row')[1]!;
+    expect(within(within(row).getAllByRole('cell')[3]!).getByRole('button', { name: /Cancel run/ })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('table-columns:runs')!)).toMatchObject({ hidden: ['finished'] });
   });
 });

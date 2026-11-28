@@ -5,17 +5,17 @@ import { RUN_STATUSES, type Run, type RunKind, type RunStatus } from '../../serv
 import { CancelRunButton } from '../components/CancelRunButton.js';
 import { ErrorAlert, LoadingState } from '../components/feedback.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { NoMatches, SortableHead, TableToolbar } from '../components/TableView.js';
+import { ColumnsMenu, DataTable } from '../components/DataTable.js';
+import { NoMatches, TableToolbar } from '../components/TableView.js';
 import { formatTime } from '../format.js';
 import { SCREEN_INTROS } from '../help-text.js';
+import { type TableColumn, useDataTable } from '../hooks/use-data-table.js';
 import { useListLinkState, useTableView } from '../hooks/use-table-view.js';
 import { useProfileHref, useProfileId } from '../profile-route.js';
 import { RUN_KIND_LABELS, RUN_STATUS_LABELS, RUN_STATUS_TONES } from '../labels.js';
 import { type ColumnDef, orderIndex } from '../table-view.js';
 import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const isActive = (r: Run) => r.status === 'queued' || r.status === 'running';
 // A cancelled agent is killed within about 6 s (SIGTERM grace plus close grace); poll a while longer.
@@ -120,6 +120,49 @@ export function RunsPage() {
       .catch(() => {});
   };
 
+  // Built each render so Cancel uses the current handlers; the layout depends only on the ids.
+  const columns: TableColumn<Run>[] = [
+    {
+      id: 'kind',
+      label: 'Kind',
+      cell: (r) => (
+        <Link to={href(`/runs/${r.id}`)} state={linkState} className="text-sm font-medium hover:underline">
+          {RUN_KIND_LABELS[r.kind]}
+        </Link>
+      ),
+    },
+    {
+      id: 'status',
+      label: 'Status',
+      cell: (r) => <Badge variant={RUN_STATUS_TONES[r.status]}>{RUN_STATUS_LABELS[r.status]}</Badge>,
+    },
+    { id: 'started', label: 'Started', cellClassName: 'text-muted-foreground', cell: (r) => formatTime(r.started_at) },
+    { id: 'finished', label: 'Finished', cellClassName: 'text-muted-foreground', cell: (r) => formatTime(r.finished_at) },
+    {
+      id: 'result',
+      label: 'Result',
+      cellClassName: 'max-w-96 truncate whitespace-nowrap',
+      cellTitle: (r) => r.summary ?? r.error ?? undefined,
+      cell: (r) => r.summary ?? r.error ?? '–',
+    },
+    {
+      id: 'actions',
+      label: 'Actions',
+      hideLabel: true,
+      cellClassName: 'text-right',
+      cell: (r) =>
+        isActive(r) && (
+          <CancelRunButton
+            profileId={profileId}
+            runId={r.id}
+            onCancelled={() => void refreshUntilEnded(r.id)}
+            onError={onCancelRefused}
+          />
+        ),
+    },
+  ];
+  const table = useDataTable({ name: 'runs', view, columns, alwaysShown: ['actions'], rowId: (r) => r.id });
+
   if (!runs) return error ? <ErrorAlert>{error}</ErrorAlert> : <LoadingState />;
 
   return (
@@ -142,66 +185,13 @@ export function RunsPage() {
           <TableToolbar
             view={view}
             noun="runs"
+            end={<ColumnsMenu model={table} />}
             note={runs.length >= RUNS_LIMIT ? `Only the newest ${RUNS_LIMIT} runs are loaded` : undefined}
           />
           {view.visible.length === 0 ? (
             <NoMatches onClear={view.reset} />
           ) : (
-            <Card className="py-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <SortableHead view={view} id="kind" className="pl-4">
-                      Kind
-                    </SortableHead>
-                    <SortableHead view={view} id="status">
-                      Status
-                    </SortableHead>
-                    <SortableHead view={view} id="started">
-                      Started
-                    </SortableHead>
-                    <SortableHead view={view} id="finished">
-                      Finished
-                    </SortableHead>
-                    <SortableHead view={view} id="result">
-                      Result
-                    </SortableHead>
-                    <TableHead className="pr-4">
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {view.visible.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="pl-4">
-                        <Link to={href(`/runs/${r.id}`)} state={linkState} className="text-sm font-medium hover:underline">
-                          {RUN_KIND_LABELS[r.kind]}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={RUN_STATUS_TONES[r.status]}>{RUN_STATUS_LABELS[r.status]}</Badge>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{formatTime(r.started_at)}</TableCell>
-                      <TableCell className="text-muted-foreground">{formatTime(r.finished_at)}</TableCell>
-                      <TableCell className="max-w-96 truncate whitespace-nowrap" title={r.summary ?? r.error ?? undefined}>
-                        {r.summary ?? r.error ?? '–'}
-                      </TableCell>
-                      <TableCell className="pr-4 text-right">
-                        {isActive(r) && (
-                          <CancelRunButton
-                            profileId={profileId}
-                            runId={r.id}
-                            onCancelled={() => void refreshUntilEnded(r.id)}
-                            onError={onCancelRefused}
-                          />
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Card>
+            <DataTable model={table} />
           )}
         </div>
       )}

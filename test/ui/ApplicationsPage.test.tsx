@@ -630,3 +630,97 @@ describe('ApplicationsPage Furthest step (SOW-0057)', () => {
   });
 });
 
+
+describe('ApplicationsPage columns (SOW-0060)', () => {
+  const apps = [
+    { ...app, id: 'a2', company: 'Globex', role: 'Data Engineer', status: 'interview', url: null, applied_at: '2026-11-02T10:00:00' },
+    { ...app, id: 'a1', company: 'Acme', role: 'Platform Engineer', status: 'applied', url: null, applied_at: '2026-11-01T10:00:00' },
+  ];
+  const headers = () =>
+    within(screen.getByRole('table'))
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent);
+  const openColumns = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    return within(await screen.findByRole('dialog', { name: 'Columns' }));
+  };
+
+  beforeEach(() => {
+    vi.mocked(client.listApplications).mockResolvedValue(apps as never);
+  });
+
+  it('keeps the Select column first and out of the list, and sticky once a column is pinned left', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    expect(menu.getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))).toEqual([
+      'Show Company',
+      'Show Role',
+      'Show Status',
+      'Show Applied',
+      'Show Actions',
+    ]);
+    const select = () => screen.getByRole('columnheader', { name: 'Select' });
+    expect(select()).not.toHaveClass('sticky');
+
+    await user.click(menu.getByRole('button', { name: 'Pin Applied to the left' }));
+    expect(headers()).toEqual(['Select', 'Applied', 'Company', 'Role', 'Status', 'Actions']);
+    expect(select()).toHaveClass('sticky');
+    const cells = within(within(screen.getByRole('table')).getAllByRole('row')[1]!).getAllByRole('cell');
+    expect(within(cells[0]!).getByRole('checkbox', { name: 'Select Globex - Data Engineer' })).toBeInTheDocument();
+    expect(cells[0]).toHaveClass('sticky');
+    expect(JSON.parse(localStorage.getItem('table-columns:applications')!).start).toEqual(['applied']);
+
+    await user.click(menu.getByRole('button', { name: 'Pin Applied to the left' }));
+    expect(select()).not.toHaveClass('sticky');
+  });
+
+  it('keeps focus on a row control after it changes the page state', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const box = screen.getByRole('checkbox', { name: 'Select Globex - Data Engineer' });
+    await user.click(box);
+    expect(screen.getByRole('checkbox', { name: 'Select Globex - Data Engineer' })).toBe(box);
+    expect(box).toHaveFocus();
+  });
+
+  it('keeps keyboard focus in the Columns popover while moving and pinning', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Globex');
+    const menu = await openColumns(user);
+    await user.click(menu.getByRole('button', { name: 'Move Company down' }));
+    expect(menu.getByRole('button', { name: 'Move Company down' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    expect(headers()).toEqual(['Select', 'Role', 'Status', 'Applied', 'Company', 'Actions']);
+    // At the end of its region the pressed arrow turns off, so focus moves to the other one.
+    await user.keyboard('{Enter}');
+    expect(menu.getByRole('button', { name: 'Move Company down' })).toBeDisabled();
+    expect(menu.getByRole('button', { name: 'Move Company up' })).toHaveFocus();
+    await user.click(menu.getByRole('button', { name: 'Pin Company to the left' }));
+    expect(menu.getByRole('button', { name: 'Pin Company to the left' })).toHaveFocus();
+  });
+
+  it('clears the saved sort when the sorted column is hidden', async () => {
+    localStorage.setItem('application-filters:pf1', 'sort=applied&company=Acme');
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?sort=applied&company=Acme'));
+    const menu = await openColumns(user);
+    await user.click(menu.getByRole('checkbox', { name: 'Show Applied' }));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^\?company=Acme$/));
+    expect(localStorage.getItem('application-filters:pf1')).toBe('company=Acme');
+    expect(headers()).toEqual(['Select', 'Company', 'Role', 'Status', 'Actions']);
+  });
+
+  it('uses one saved layout for every profile', async () => {
+    localStorage.setItem('table-columns:applications', JSON.stringify({ hidden: ['role'] }));
+    renderPage();
+    await screen.findByText('Globex');
+    expect(headers()).toEqual(['Select', 'Company', 'Status', 'Applied', 'Actions']);
+    expect(localStorage.getItem('table-columns:applications:pf1')).toBeNull();
+  });
+});
