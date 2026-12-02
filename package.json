@@ -38,6 +38,7 @@
     "build": "tsup && vite build",
     "dev:server": "tsx watch src/server/dev.ts",
     "sandbox": "npm run build && node bin/jobtrack.js --data-dir .tmp/sandbox",
+    "build:demo": "vite build --config vite.demo.config.ts && tsx scripts/demo/record.ts demo-dist",
     "sandbox:mock": "npm run build && tsx scripts/sandbox-mock/prepare.ts && node --env-file=scripts/sandbox-mock/no-update-check.env bin/jobtrack.js --data-dir .tmp/sandbox-mock",
     "demo:video": "npm run build && npm install --no-audit --no-fund --prefix .tmp/demo-video playwright-core@1.58.0 && tsx scripts/demo-video/record.mjs",
     "test": "vitest run",

@@ -1,0 +1,82 @@
+name: Demo
+
+# Builds the website demo (SOW-0067) for a release and attaches it, with its SHA-256, to that release. The
+# website pins a version and its checksum and downloads the archive at build time (decisions 7A, 11A).
+# A manual run rebuilds the demo for a release whose tag already contains `npm run build:demo`.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.7.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  # Installs dependencies and runs their scripts, so it gets no write access and no npm cache.
+  build:
+    name: Build demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The tag reaches shell commands, a git ref and file names only after this check.
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Not a release tag: $TAG"
+            exit 1
+          fi
+
+      # Actions are pinned to commit SHAs, as in ci.yml; Dependabot proposes updates.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - run: npm ci
+      - run: npm run build:demo
+
+      - name: Package
+        run: |
+          mkdir out
+          name="jobtrack-demo-$TAG.tar.gz"
+          tar -czf "out/$name" -C demo-dist .
+          (cd out && sha256sum "$name" > "$name.sha256" && cat "$name.sha256")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only this job can write to the release, and it runs no project code.
+  attach:
+    name: Attach to the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: demo
+          path: out
+
+      # No --clobber: the website pins the checksum, so an asset is never replaced silently. To rebuild,
+      # delete both assets from the release first; the new archive has a new checksum to pin.
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "out/jobtrack-demo-$TAG.tar.gz" "out/jobtrack-demo-$TAG.tar.gz.sha256" --repo "$GITHUB_REPOSITORY"

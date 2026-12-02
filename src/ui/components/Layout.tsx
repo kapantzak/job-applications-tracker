@@ -36,6 +36,8 @@ import { HelpMenu } from './HelpMenu.js';
 import { LogoMark } from './LogoMark.js';
 import { ThemeMenu } from './ThemeMenu.js';
 import { UpdateBanner } from './UpdateBanner.js';
+import { DemoBanner } from '../demo/DemoBanner.js';
+import { IS_DEMO } from '../demo/mode.js';
 
 interface NavItem {
   to: string;
@@ -346,6 +348,7 @@ export function Layout() {
           to the table. Other pages keep the window's scroll, which keyboard scrolling from the sidebar
           needs (decision 11A). */}
       <SidebarInset className="min-w-0 has-[[data-fill-page]]:h-svh has-[[data-fill-page]]:overflow-y-auto">
+        {IS_DEMO && <DemoBanner />}
         <div className="mx-auto w-full max-w-6xl flex-1 px-8 py-6 has-[[data-fill-page]]:flex has-[[data-fill-page]]:min-h-0 has-[[data-fill-page]]:flex-col">
           <UpdateBanner update={update} />
           <ProfileShellContext.Provider value={shell}>

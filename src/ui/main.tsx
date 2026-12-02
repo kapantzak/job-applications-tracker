@@ -8,7 +8,9 @@ import './styles.css';
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* `/` for the app; `/demo` for the website demo build (SOW-0067). Without the trailing slash, so `/demo`
+        matches too; React Router reads '' as `/`. */}
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
       <App />
     </BrowserRouter>
   </StrictMode>,
